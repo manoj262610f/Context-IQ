@@ -102,17 +102,45 @@ export default {
     const url = new URL(request.url);
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
 
-    if (request.method === 'GET' && pathname === '/api/health') {
+    if ((request.method === 'GET' || request.method === 'HEAD') && pathname === '/') {
       const hasGeminiKey = Boolean(env.GEMINI_API_KEY && env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY');
-      return jsonResponse({
-        status: 'operational',
+      const statusPayload = {
+        service: 'CONTEXT IQ',
+        status: 'ok',
         runtime: 'cloudflare-workers',
         engine: env.ENGINE_MODE || 'deterministic-exact-optimizer',
         geminiConfigured: hasGeminiKey,
         maxDocuments: 30,
         maxEvidenceIds: 5,
         recordedInvestigations: isolateHistory.length,
-      });
+        endpoints: [
+          'GET /',
+          'GET /api/health',
+          'POST /api/context-war',
+          'POST /api/investigate',
+          'GET /api/investigations',
+          'DELETE /api/investigations',
+          'GET /api/tests/cases',
+          'POST /api/tests/run',
+          'POST /api/tests/custom',
+          'POST /api/counterfactual',
+          'POST /api/tests/adversarial/run',
+          'POST /api/tests/reliability/run',
+        ],
+      };
+      return request.method === 'HEAD'
+        ? new Response(null, { status: 200, headers: { 'Content-Type': 'application/json', ...CORS_HEADERS } })
+        : jsonResponse(statusPayload, 200);
+    }
+
+    if ((request.method === 'GET' || request.method === 'HEAD') && pathname === '/api/health') {
+      const healthPayload = {
+        status: 'ok',
+        service: 'CONTEXT IQ',
+      };
+      return request.method === 'HEAD'
+        ? new Response(null, { status: 200, headers: { 'Content-Type': 'application/json', ...CORS_HEADERS } })
+        : jsonResponse(healthPayload, 200);
     }
 
     if (request.method === 'POST' && pathname === '/api/context-war') {
@@ -228,6 +256,7 @@ export default {
           ? Number((isolateHistory.reduce((acc, i) => acc + i.evidence.length, 0) / total).toFixed(2))
           : 0;
 
+      const hasGeminiKey = Boolean(env.GEMINI_API_KEY && env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY');
       return jsonResponse({
         metrics: {
           totalInvestigations: total,
@@ -239,6 +268,10 @@ export default {
           testAccuracy: lastTestRunSummary ? lastTestRunSummary.summary.decisionAccuracy : null,
           evidencePrecision: lastTestRunSummary ? lastTestRunSummary.summary.averagePrecision : null,
           lastTestScore: lastTestRunSummary ? lastTestRunSummary.summary.averageScore : null,
+          engine: env.ENGINE_MODE || 'deterministic-exact-optimizer',
+          geminiConfigured: hasGeminiKey,
+          maxDocuments: 30,
+          maxEvidenceIds: 5,
         },
         investigations: isolateHistory.map((item) => ({
           id: item.id,

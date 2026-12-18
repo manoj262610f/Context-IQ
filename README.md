@@ -100,15 +100,15 @@ npx wrangler login
 # Optionally set server-side Gemini API key secret
 npx wrangler secret put GEMINI_API_KEY
 
-# Deploy Worker
+# Deploy Worker (targets https://context-iq.manojreddy8022.workers.dev per wrangler.toml)
 npx wrangler deploy
 ```
 
 ### Frontend (Cloudflare Pages)
 
 ```bash
-# Point the frontend build at your deployed Cloudflare Worker URL
-VITE_API_BASE_URL="https://context-iq-api.<your-subdomain>.workers.dev" npm run build
+# Point the frontend build at the deployed Cloudflare Worker URL
+VITE_API_BASE_URL="https://context-iq.manojreddy8022.workers.dev" npm run build
 npx wrangler pages deploy dist --project-name context-iq
 ```
 

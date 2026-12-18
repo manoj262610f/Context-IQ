@@ -31,6 +31,7 @@ export interface DashboardMetrics {
 
 export interface HealthInfo {
   status: string;
+  service?: string;
   engine: string;
   geminiConfigured: boolean;
   maxDocuments: number;
@@ -290,7 +291,7 @@ export function DashboardView({
             <div className="py-2.5 flex items-center justify-between gap-4">
               <dt className="text-slate-400">Decision Engine</dt>
               <dd className="font-mono text-xs text-emerald-400">
-                {health?.status === 'operational' ? 'Operational' : 'Checking'}
+                {health?.status === 'ok' || health?.status === 'operational' ? 'Operational' : 'Checking'}
               </dd>
             </div>
             <div className="py-2.5 flex items-center justify-between gap-4">

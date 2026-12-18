@@ -63,14 +63,9 @@ export function createApp() {
 
   // Health endpoint
   app.get('/api/health', (_req: Request, res: Response) => {
-    const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY');
     res.json({
-      status: 'operational',
-      engine: 'deterministic-exact-optimizer',
-      geminiConfigured: hasGeminiKey,
-      maxDocuments: 30,
-      maxEvidenceIds: 5,
-      recordedInvestigations: investigationHistory.length,
+      status: 'ok',
+      service: 'CONTEXT IQ',
     });
   });
 
@@ -182,6 +177,7 @@ export function createApp() {
         ? Number((investigationHistory.reduce((acc, i) => acc + i.evidence.length, 0) / total).toFixed(2))
         : 0;
 
+    const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY');
     res.json({
       metrics: {
         totalInvestigations: total,
@@ -193,6 +189,10 @@ export function createApp() {
         testAccuracy: lastTestRunSummary ? lastTestRunSummary.summary.decisionAccuracy : null,
         evidencePrecision: lastTestRunSummary ? lastTestRunSummary.summary.averagePrecision : null,
         lastTestScore: lastTestRunSummary ? lastTestRunSummary.summary.averageScore : null,
+        engine: 'deterministic-exact-optimizer',
+        geminiConfigured: hasGeminiKey,
+        maxDocuments: 30,
+        maxEvidenceIds: 5,
       },
       investigations: investigationHistory.map((item) => ({
         id: item.id,

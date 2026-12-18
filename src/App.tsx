@@ -76,13 +76,24 @@ export default function App() {
         fetch(apiUrl('/api/health')),
         fetch(apiUrl('/api/tests/cases')),
       ]);
+      let invMetrics: Record<string, unknown> | null = null;
       if (invRes.ok) {
         const data = await invRes.json();
+        invMetrics = data.metrics ?? null;
         setMetrics(data.metrics ?? EMPTY_METRICS);
         setInvestigations(data.investigations ?? []);
       }
       if (healthRes.ok) {
-        setHealth(await healthRes.json());
+        const hData = await healthRes.json();
+        setHealth({
+          status: hData.status ?? 'ok',
+          service: hData.service ?? 'CONTEXT IQ',
+          engine: hData.engine ?? (invMetrics?.engine as string | undefined) ?? 'deterministic-exact-optimizer',
+          geminiConfigured: Boolean(hData.geminiConfigured ?? invMetrics?.geminiConfigured),
+          maxDocuments: Number(hData.maxDocuments ?? invMetrics?.maxDocuments ?? 30),
+          maxEvidenceIds: Number(hData.maxEvidenceIds ?? invMetrics?.maxEvidenceIds ?? 5),
+          recordedInvestigations: Number(hData.recordedInvestigations ?? invMetrics?.totalInvestigations ?? 0),
+        });
       }
       if (testsRes.ok) {
         const tData = await testsRes.json();
