@@ -1,0 +1,10 @@
+name = "context-iq-api"
+main = "worker.ts"
+compatibility_date = "2026-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ENGINE_MODE = "deterministic-exact-optimizer"
+
+# Configure GEMINI_API_KEY via Cloudflare Secrets:
+# npx wrangler secret put GEMINI_API_KEY

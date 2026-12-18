@@ -1,0 +1,6 @@
+{
+  "name": "Context IQ",
+  "description": "AI Evidence Intelligence and Student Placement Eligibility Verification platform with deterministic policy resolution and minimum evidence optimization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
