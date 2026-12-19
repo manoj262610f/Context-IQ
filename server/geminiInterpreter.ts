@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import { ContextDocument } from '../src/engine/types.ts';
+import type { ContextDocument } from '../src/engine/types.ts';
 
 export interface AiExtractedItem {
   docId: string;

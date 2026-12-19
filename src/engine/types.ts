@@ -35,6 +35,7 @@ export interface ContextWarRequest {
   case_id: string;
   question: string;
   documents: ContextDocument[];
+  as_of_date?: string;
 }
 
 export interface ContextWarResponse {
@@ -96,6 +97,53 @@ export interface PolicyException {
   rawSnippet: string;
 }
 
+export interface CitedPassage {
+  docId: string;
+  claim: string;
+  quote: string;
+  charStart: number;
+  charEnd: number;
+  lineNumber: number;
+}
+
+export interface DocumentComparisonPair {
+  fromDocId: string;
+  toDocId: string;
+  relationship: 'supersedes' | 'corrects' | 'conflicts' | 'replaces_draft';
+  summary: string;
+  fromSnippet: string;
+  toSnippet: string;
+}
+
+export interface DecisionReportSummary {
+  verdictLabel: 'ELIGIBLE' | 'NOT ELIGIBLE' | 'INSUFFICIENT EVIDENCE';
+  executiveSummary: string;
+  controllingDocuments: Array<{
+    docId: string;
+    role: string;
+    authorityRationale: string;
+    quote: string;
+    charStart: number;
+    charEnd: number;
+    lineNumber: number;
+  }>;
+  rejectedDocuments: Array<{
+    docId: string;
+    category: 'superseded' | 'draft' | 'unofficial' | 'unrelated' | 'redundant' | 'conflict';
+    reason: string;
+    quote: string;
+  }>;
+  timelineSummary: Array<{
+    order: number;
+    docId: string;
+    dateLabel: string;
+    statusLabel: string;
+    summary: string;
+  }>;
+  uncertaintyNotes: string[];
+  deterministicGuarantee: string;
+}
+
 export interface DocumentAnalysis {
   id: string;
   type: string;
@@ -107,8 +155,11 @@ export interface DocumentAnalysis {
   supersedes: string[];
   corrects: string[];
   date?: string;
+  effectiveFrom?: string;
+  validUntil?: string;
   driveScope?: string;
   studentScope?: string;
+  originalContent: string;
   extractedRequirements: PolicyRequirement[];
   extractedFacts: ExtractedFact[];
   extractedExceptions: PolicyException[];
@@ -135,6 +186,8 @@ export interface InvestigationDetails {
   caseId: string;
   question: string;
   decision: DecisionType;
+  verdictLabel: 'ELIGIBLE' | 'NOT ELIGIBLE' | 'INSUFFICIENT EVIDENCE';
+  asOfDate: string;
   evidence: string[];
   processingTimeMs: number;
   targetDrive?: string;
@@ -146,6 +199,9 @@ export interface InvestigationDetails {
     role: string;
     necessity: string;
   }>;
+  citedPassages: CitedPassage[];
+  documentComparisons: DocumentComparisonPair[];
+  decisionReport: DecisionReportSummary;
   excludedDocuments: Array<{
     docId: string;
     reason: string;

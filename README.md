@@ -24,11 +24,11 @@ Context IQ is an AI Evidence Intelligence and Student Placement Eligibility Veri
 
 ## Architecture
 
-- `src/engine/` — Pure TypeScript deterministic parser, authority resolver, exact subset optimizer, and input/output validators (zero Node-only dependencies; compatible with both Express and Cloudflare Workers).
-- `server.ts` — Express API server (`POST /api/context-war`, `POST /api/investigate`, `GET /api/investigations`, `POST /api/tests/run`, `GET /api/health`) + Vite SSR/static serving.
-- `worker.ts` & `wrangler.toml` — Cloudflare Workers backend entry point sharing `src/engine/`.
-- `server/geminiInterpreter.ts` — Server-side Gemini API structured interpreter.
-- `src/` — React + TypeScript + Tailwind CSS enterprise dashboard (Dashboard, New Investigation, Document Intelligence, Evidence Analysis, Test Laboratory, API Documentation, System Settings).
+- `src/engine/` — Pure TypeScript deterministic parser, authority resolver, exact subset optimizer, and input/output validators.
+- `server.ts` — Express API server (`POST /api/context-war`, `POST /api/investigate`, `POST /api/ocr/extract`, `GET /api/investigations`, protected `DELETE /api/investigations`, `GET /api/admin/*`, evaluation suites, and `GET /api/health`) + Vite dev/static SPA serving.
+- `server/authVerify.ts` — Zero-IAM RS256 Firebase ID token verification using Google's public JWKS.
+- `server/geminiInterpreter.ts` & `server/geminiOcr.ts` — Server-side Gemini structured interpretation and multimodal scanned-PDF/image OCR.
+- `src/` — React + TypeScript + Tailwind CSS dashboard backed by Firebase Auth and Firestore (`firebase-applet-config.json`, `firestore.rules`).
 
 ---
 
@@ -89,31 +89,14 @@ curl -X POST http://localhost:3000/api/context-war \
 
 ---
 
-## Cloudflare Deployment
+## Publishing & Hosting (Google AI Studio + Firebase)
 
-### Backend API (Cloudflare Workers)
+CONTEXT IQ is hosted and published exclusively through **Google AI Studio** with **Firebase Authentication & Firestore** for durable persistence and role-based access control.
 
-```bash
-# Authenticate with Cloudflare
-npx wrangler login
-
-# Optionally set server-side Gemini API key secret
-npx wrangler secret put GEMINI_API_KEY
-
-# Deploy Worker (targets https://context-iq.manojreddy8022.workers.dev per wrangler.toml)
-npx wrangler deploy
-```
-
-### Frontend (Cloudflare Pages)
-
-```bash
-# Point the frontend build at the deployed Cloudflare Worker URL
-VITE_API_BASE_URL="https://context-iq.manojreddy8022.workers.dev" npm run build
-npx wrangler pages deploy dist --project-name context-iq
-```
-
-Environment variables (`.env.example`):
-- `GEMINI_API_KEY` (optional, server-side only)
-- `APP_URL`
-- `VITE_API_BASE_URL` (optional, public Worker URL for split Pages + Worker hosting)
-
+1. Use the **Publish** button in Google AI Studio to build and deploy the latest revision (`npm run build` + `node server.ts` on port `3000`).
+2. Configure optional server environment variables in AI Studio Secrets / runtime configuration:
+   - `GEMINI_API_KEY` (server-side only — enables live OCR for scanned PDFs/images and optional document interpretation).
+   - `REQUIRE_AUTH_FOR_EVALUATE` (optional, set to `"true"` to require verified Firebase Bearer tokens on evaluation endpoints; defaults to `"false"`).
+   - `ADMIN_EMAILS` (optional comma-separated allowlist of verified admin email addresses).
+   - `ALLOWED_ORIGINS` (optional comma-separated cross-origin browser allowlist).
+3. Firestore security rules live in `firestore.rules` and enforce default-deny, verified emails, owner/admin investigation isolation, isolated PII subdocuments, and append-only audit logs.

@@ -147,10 +147,10 @@ export const EXPERT_REVIEW_MATRIX: ExpertGroupReview[] = [
   {
     id: 18,
     groupName: 'Deployment',
-    specialistFocus: 'Cloudflare Workers & Express parity',
-    identifiedFailureRisk: 'Node-specific APIs inside core engine breaking Cloudflare Workers builds.',
-    implementedMitigation: 'Zero-dependency pure TypeScript src/engine shared across server.ts and worker.ts.',
-    verificationTarget: 'worker.ts, wrangler.toml, npm run build',
+    specialistFocus: 'Unified same-origin hosting & Node ESM parity',
+    identifiedFailureRisk: 'Split frontend/backend hosting causing CORS failures, missing API routes, or startup issues.',
+    implementedMitigation: 'Unified Express server (server.ts) serving API routes and built SPA assets from one origin with strict startup checks.',
+    verificationTarget: 'server.ts, package.json, npm run build',
   },
   {
     id: 19,

@@ -178,24 +178,24 @@ export function EvidenceDnaGraph({ details }: EvidenceDnaGraphProps) {
   };
 
   return (
-    <section className="rounded-xl border border-slate-800/80 bg-[#0B1222] p-5 space-y-4">
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-5 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h2 className="font-display text-base font-semibold text-white">Evidence DNA Dependency Graph</h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Evidence DNA Dependency Graph</h2>
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
             Interactive provenance graph linking policies, corrections, conflicts, and excluded noise to the final proof set. Click any node to inspect its necessity.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-400">
-          <span className="text-cyan-300">Cyan border: Selected Evidence</span>
-          <span className="text-amber-300">Amber: Draft / Superseded</span>
-          <span className="text-rose-300">Rose: Conflict</span>
+        <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500 dark:text-slate-400">
+          <span className="text-cyan-700 dark:text-cyan-300">Cyan border: Selected Evidence</span>
+          <span className="text-amber-700 dark:text-amber-300">Amber: Draft / Superseded</span>
+          <span className="text-rose-700 dark:text-rose-300">Rose: Conflict</span>
         </div>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         {/* Interactive SVG Canvas */}
-        <div className="xl:col-span-8 rounded-lg border border-slate-800 bg-[#060B16] overflow-x-auto">
+        <div className="xl:col-span-8 rounded-lg border border-slate-300 dark:border-slate-800 bg-[#060B16] overflow-x-auto">
           <svg
             viewBox={`0 0 960 ${svgHeight}`}
             className="w-full min-w-[720px]"
@@ -328,19 +328,19 @@ export function EvidenceDnaGraph({ details }: EvidenceDnaGraphProps) {
         </div>
 
         {/* Node Explanation Inspector */}
-        <div className="xl:col-span-4 rounded-lg border border-slate-800 bg-[#060B16] p-4 space-y-4">
+        <div className="xl:col-span-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-4 space-y-4">
           {activeAnalysis ? (
             <>
-              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
                 <div>
-                  <div className="font-mono text-base font-semibold text-cyan-300">{activeAnalysis.id}</div>
-                  <div className="text-xs text-slate-400">
+                  <div className="font-mono text-base font-semibold text-cyan-700 dark:text-cyan-300">{activeAnalysis.id}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
                     {activeAnalysis.type} · {activeAnalysis.authorityTier} · {activeAnalysis.status}
                   </div>
                 </div>
                 <span
                   className={`text-xs font-medium ${
-                    selectedSet.has(activeAnalysis.id) ? 'text-emerald-400' : 'text-slate-400'
+                    selectedSet.has(activeAnalysis.id) ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
                   {selectedSet.has(activeAnalysis.id) ? 'Selected Evidence' : 'Excluded'}
@@ -349,8 +349,8 @@ export function EvidenceDnaGraph({ details }: EvidenceDnaGraphProps) {
 
               <div className="space-y-3 text-xs">
                 <div>
-                  <div className="text-slate-400 font-medium">What Fact / Rule It Proves</div>
-                  <div className="mt-1 text-slate-200 space-y-1">
+                  <div className="text-slate-500 dark:text-slate-400 font-medium">What Fact / Rule It Proves</div>
+                  <div className="mt-1 text-slate-800 dark:text-slate-200 space-y-1">
                     {activeAnalysis.extractedRequirements.map((r) => (
                       <div key={r.id}>
                         Policy rule: {r.label} ({r.op} {Array.isArray(r.targetValue) ? r.targetValue.join(', ') : String(r.targetValue)})
@@ -369,14 +369,14 @@ export function EvidenceDnaGraph({ details }: EvidenceDnaGraphProps) {
                     {activeAnalysis.extractedRequirements.length === 0 &&
                       activeAnalysis.extractedFacts.length === 0 &&
                       activeAnalysis.extractedExceptions.length === 0 && (
-                        <div className="text-slate-400">No applicable policy or student fact extracted for this scope.</div>
+                        <div className="text-slate-500 dark:text-slate-400">No applicable policy or student fact extracted for this scope.</div>
                       )}
                   </div>
                 </div>
 
                 <div>
-                  <div className="text-slate-400 font-medium">Which Requirement It Satisfies / Affects</div>
-                  <div className="mt-1 text-slate-200">
+                  <div className="text-slate-500 dark:text-slate-400 font-medium">Which Requirement It Satisfies / Affects</div>
+                  <div className="mt-1 text-slate-800 dark:text-slate-200">
                     {relatedReqs.length > 0
                       ? relatedReqs.map((r) => `${r.label} (${r.status})`).join(', ')
                       : 'Not linked to any requirement in the final proof.'}
@@ -384,13 +384,13 @@ export function EvidenceDnaGraph({ details }: EvidenceDnaGraphProps) {
                 </div>
 
                 <div>
-                  <div className="text-slate-400 font-medium">Why It Is Necessary / Excluded</div>
-                  <p className="mt-1 text-slate-300 leading-relaxed">{activeAnalysis.reason}</p>
+                  <div className="text-slate-500 dark:text-slate-400 font-medium">Why It Is Necessary / Excluded</div>
+                  <p className="mt-1 text-slate-700 dark:text-slate-300 leading-relaxed">{activeAnalysis.reason}</p>
                 </div>
 
                 <div>
-                  <div className="text-slate-400 font-medium">Alternatives Available</div>
-                  <div className="mt-1 text-slate-300">
+                  <div className="text-slate-500 dark:text-slate-400 font-medium">Alternatives Available</div>
+                  <div className="mt-1 text-slate-700 dark:text-slate-300">
                     {alternativesForNode.length > 0
                       ? Array.from(new Set(alternativesForNode)).join('; ')
                       : 'No alternative active record covers this exact obligation.'}

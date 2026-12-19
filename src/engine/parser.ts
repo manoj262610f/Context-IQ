@@ -1,4 +1,4 @@
-import {
+import type {
   ContextDocument,
   ExtractedFact,
   PolicyException,
@@ -132,12 +132,12 @@ export function extractStudentNameFromText(
 
   // Explicit patterns including optional surname ("Lavanya Nair", "Asha", "Student KarthikX:")
   const explicitPatterns = [
-    /(?:[Ss]tudent|[Cc]andidate|[Aa]pplicant)\s*(?:[Nn]ame)?\s*[:=-]\s*([A-Z][A-Za-z0-9_]{1,20})(?:\s+([A-Z][a-z]{1,20}))?/,
-    /(?:[Ss]tudent|[Cc]andidate|[Aa]pplicant)\s+([A-Z][A-Za-z0-9_]{1,20})(?:\s+([A-Z][a-z]{1,20}))?(?=\s*[:,\-;\n]|\s+(?:CGPA|GPA|attendance|has|holds|scored|branch|10th|12th|active|backlogs?)\b)/,
-    /(?:^|[:.,;\n]\s*)([A-Z][A-Za-z0-9_]{1,20})(?:\s+([A-Z][a-z]{1,20}))?\s*(?::|-)?\s+(?:CGPA|GPA|attendance|has|holds|scored|is\s+in|is\s+already|belongs|studying|branch|10th|12th|active\s+backlogs?|backlogs?|arrears|currently|now\s+has|completed|supplementary)\b/,
-    /\b(?:for|to|of|regarding)\s+([A-Z][A-Za-z0-9_]{1,20})(?:\s+([A-Z][a-z]{1,20}))?(?=\s*[:,-]|'s|\s+(?:only|qualify|eligible|CGPA|backlogs?|under|for|on|\?|$))/,
-    /\b([A-Z][A-Za-z0-9_]{1,20})(?:\s+([A-Z][a-z]{1,20}))?'s\s+(?:CGPA|GPA|backlogs?|active|attendance|branch|record|marks|waiver|exception)\b/,
-    /\b(?:Does|Is|Can)\s+([A-Z][A-Za-z0-9_]{1,20})(?:\s+([A-Z][a-z]{1,20}))?\s+(?:qualify|eligible|meet|satisfy|sit)\b/,
+    /(?:[Ss]tudent|[Cc]andidate|[Aa]pplicant)[ \t]*(?:[Nn]ame)?[ \t]*[:=-][ \t]*([A-Z][A-Za-z0-9_]{1,20})(?:[ \t]+([A-Z][a-z]{1,20}))?/,
+    /(?:[Ss]tudent|[Cc]andidate|[Aa]pplicant)[ \t]+([A-Z][A-Za-z0-9_]{1,20})(?:[ \t]+([A-Z][a-z]{1,20}))?(?=[ \t]*[:,\-;\n]|[ \t]+(?:CGPA|GPA|attendance|has|holds|scored|branch|10th|12th|active|backlogs?)\b)/,
+    /(?:^|[:.,;\n][ \t]*)([A-Z][A-Za-z0-9_]{1,20})(?:[ \t]+([A-Z][a-z]{1,20}))?[ \t]*(?::|-)?[ \t]+(?:CGPA|GPA|attendance|has|holds|scored|is[ \t]+in|is[ \t]+already|belongs|studying|branch|10th|12th|active[ \t]+backlogs?|backlogs?|arrears|currently|now[ \t]+has|completed|supplementary)\b/,
+    /\b(?:for|to|of|regarding)[ \t]+([A-Z][A-Za-z0-9_]{1,20})(?:[ \t]+([A-Z][a-z]{1,20}))?(?=[ \t]*[:,-]|'s|[ \t]+(?:only|qualify|eligible|CGPA|backlogs?|under|for|on|\?|$))/,
+    /\b([A-Z][A-Za-z0-9_]{1,20})(?:[ \t]+([A-Z][a-z]{1,20}))?'s[ \t]+(?:CGPA|GPA|backlogs?|active|attendance|branch|record|marks|waiver|exception)\b/,
+    /\b(?:Does|Is|Can)[ \t]+([A-Z][A-Za-z0-9_]{1,20})(?:[ \t]+([A-Z][a-z]{1,20}))?[ \t]+(?:qualify|eligible|meet|satisfy|sit)\b/,
   ];
 
   for (const rx of explicitPatterns) {
@@ -214,7 +214,23 @@ export function determineDraftStatus(doc: ContextDocument, cleanText: string): b
   return false;
 }
 
-export function determineExplicitSupersededFlag(doc: ContextDocument, cleanText: string): boolean {
+export function extractValidityWindow(cleanText: string): {
+  effectiveFrom?: string;
+  validUntil?: string;
+} {
+  const validUntilM = cleanText.match(/\bvalid\s+(?:until|till|through)\s+(\d{4}-\d{2}-\d{2})\b/i);
+  const effectiveFromM = cleanText.match(/\beffective\s+(?:from|starting|on)\s+(\d{4}-\d{2}-\d{2})\b/i);
+  return {
+    effectiveFrom: effectiveFromM?.[1],
+    validUntil: validUntilM?.[1],
+  };
+}
+
+export function determineExplicitSupersededFlag(
+  doc: ContextDocument,
+  cleanText: string,
+  asOfDate?: string
+): boolean {
   const status = (doc.status || '').toLowerCase();
   if (status === 'superseded' || status === 'revoked' || status === 'archived' || status === 'obsolete' || status === 'deprecated' || status === 'expired') {
     return true;
@@ -227,13 +243,15 @@ export function determineExplicitSupersededFlag(doc: ContextDocument, cleanText:
     if (/\b(?:expired|no\s+longer\s+(?:valid|in\s+effect|active))\b/i.test(cleanText)) {
       return true;
     }
-    const todayIso = new Date().toISOString().slice(0, 10);
-    const validUntilM = cleanText.match(/\bvalid\s+(?:until|till|through)\s+(\d{4}-\d{2}-\d{2})\b/i);
-    if (validUntilM && validUntilM[1] < todayIso) {
+    const todayIso =
+      asOfDate && /^\d{4}-\d{2}-\d{2}$/.test(asOfDate)
+        ? asOfDate
+        : new Date().toISOString().slice(0, 10);
+    const { effectiveFrom, validUntil } = extractValidityWindow(cleanText);
+    if (validUntil && validUntil < todayIso) {
       return true;
     }
-    const effectiveFromM = cleanText.match(/\beffective\s+(?:from|starting|on)\s+(\d{4}-\d{2}-\d{2})\b/i);
-    if (effectiveFromM && effectiveFromM[1] > todayIso) {
+    if (effectiveFrom && effectiveFrom > todayIso) {
       return true;
     }
   }

@@ -1,0 +1,405 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII workspace user profile and RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "analyst", "viewer"]
+        },
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "schemaVersion", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document containing user email address.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "InvestigationRecord": {
+      "title": "InvestigationRecord",
+      "description": "Persistent placement eligibility investigation with decision, evidence IDs, and structured proof snapshot.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "caseId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "decision": {
+          "type": "string",
+          "enum": ["eligible", "ineligible", "insufficient_info"]
+        },
+        "verdictLabel": {
+          "type": "string",
+          "enum": ["ELIGIBLE", "NOT ELIGIBLE", "INSUFFICIENT EVIDENCE"]
+        },
+        "evidence": {
+          "type": "array",
+          "description": "Minimal sufficient evidence document IDs (max 5)."
+        },
+        "documentCount": {
+          "type": "integer"
+        },
+        "processingTimeMs": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["api", "ui", "import", "backup_restore"]
+        },
+        "usedAi": {
+          "type": "boolean"
+        },
+        "asOfDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "tags": {
+          "type": "array",
+          "description": "Bounded user classification tags (max 10)."
+        },
+        "requestPayload": {
+          "type": "object",
+          "description": "Sanitized original request payload."
+        },
+        "detailsPayload": {
+          "type": "object",
+          "description": "Deterministic proof details snapshot."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "caseId",
+        "question",
+        "decision",
+        "verdictLabel",
+        "evidence",
+        "documentCount",
+        "processingTimeMs",
+        "source",
+        "usedAi",
+        "asOfDate",
+        "schemaVersion",
+        "tags",
+        "requestPayload",
+        "detailsPayload",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InvestigationDocumentMeta": {
+      "title": "InvestigationDocumentMeta",
+      "description": "Per-document metadata and SHA-256 fingerprint for duplicate detection and version tracking.",
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "docType": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "authority": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "contentHash": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-fA-F0-9]+$"
+        },
+        "charCount": {
+          "type": "integer"
+        },
+        "sourceFormat": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "docId",
+        "ownerId",
+        "docType",
+        "authority",
+        "status",
+        "contentHash",
+        "charCount",
+        "sourceFormat",
+        "createdAt"
+      ]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Immutable append-only audit log entry for security and operational traceability.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "resourceType": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "resourceId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["success", "denied", "error"]
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorUid", "action", "resourceType", "resourceId", "outcome", "summary", "createdAt"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Workspace evaluation access policy and schema migration metadata.",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "publicEvaluationEnabled": {
+          "type": "boolean"
+        },
+        "requireAuthForInvestigate": {
+          "type": "boolean"
+        },
+        "allowSelfRegistrationRole": {
+          "type": "string",
+          "enum": ["viewer", "analyst"]
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "publicEvaluationEnabled",
+        "requireAuthForInvestigate",
+        "allowSelfRegistrationRole",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "EvaluationRunRecord": {
+      "title": "EvaluationRunRecord",
+      "description": "Persistent record of a benchmark, integrity, or independent adversarial evaluation run.",
+      "type": "object",
+      "properties": {
+        "suiteType": {
+          "type": "string",
+          "enum": ["core", "adversarial", "reliability", "integrity", "independent"]
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "totalCases": {
+          "type": "integer"
+        },
+        "passedCases": {
+          "type": "integer"
+        },
+        "failedCases": {
+          "type": "integer"
+        },
+        "passRate": {
+          "type": "number"
+        },
+        "avgLatencyMs": {
+          "type": "number"
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "suiteType",
+        "ownerId",
+        "totalCases",
+        "passedCases",
+        "failedCases",
+        "passRate",
+        "avgLatencyMs",
+        "seed",
+        "notes",
+        "createdAt"
+      ]
+    },
+    "BackupSnapshotMeta": {
+      "title": "BackupSnapshotMeta",
+      "description": "Manifest record tracking exported or restored investigation backup snapshots.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "recordCount": {
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "checksum": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-fA-F0-9]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "label", "recordCount", "schemaVersion", "checksum", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Workspace user profile and RBAC role assignment (non-PII)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII document holding user email address."
+    },
+    "/investigations/{investigationId}": {
+      "schema": { "$ref": "#/entities/InvestigationRecord" },
+      "description": "Durable investigation history records with proof snapshots and owner isolation."
+    },
+    "/investigations/{investigationId}/documents/{docRecordId}": {
+      "schema": { "$ref": "#/entities/InvestigationDocumentMeta" },
+      "description": "Per-document metadata and SHA-256 fingerprint index for duplicate and version analysis."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Immutable append-only audit logs readable only by admins."
+    },
+    "/systemConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "Workspace evaluation access settings and schema migration state."
+    },
+    "/evaluationRuns/{runId}": {
+      "schema": { "$ref": "#/entities/EvaluationRunRecord" },
+      "description": "Persistent development and independent adversarial evaluation run summaries."
+    },
+    "/backups/{backupId}": {
+      "schema": { "$ref": "#/entities/BackupSnapshotMeta" },
+      "description": "Admin backup and restore manifest metadata."
+    }
+  }
+}

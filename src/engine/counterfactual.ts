@@ -1,5 +1,5 @@
 import { evaluateContextWar } from './decisionEngine.ts';
-import { ContextWarRequest } from './types.ts';
+import type { ContextWarRequest } from './types.ts';
 
 export function evaluateCounterfactual(
   baseRequest: ContextWarRequest,

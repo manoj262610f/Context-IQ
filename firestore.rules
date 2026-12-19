@@ -1,0 +1,371 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email == 'manojreddy8022@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'schemaVersion', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'schemaVersion', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['admin', 'analyst', 'viewer']
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvestigation(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'caseId', 'question', 'decision', 'verdictLabel',
+          'evidence', 'documentCount', 'processingTimeMs', 'source', 'usedAi',
+          'asOfDate', 'schemaVersion', 'tags', 'requestPayload', 'detailsPayload',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'caseId', 'question', 'decision', 'verdictLabel',
+          'evidence', 'documentCount', 'processingTimeMs', 'source', 'usedAi',
+          'asOfDate', 'schemaVersion', 'tags', 'requestPayload', 'detailsPayload',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.caseId is string && data.caseId.size() >= 1 && data.caseId.size() <= 128
+        && data.question is string && data.question.size() >= 1 && data.question.size() <= 2000
+        && data.decision in ['eligible', 'ineligible', 'insufficient_info']
+        && data.verdictLabel in ['ELIGIBLE', 'NOT ELIGIBLE', 'INSUFFICIENT EVIDENCE']
+        && data.evidence is list && data.evidence.size() <= 5
+        && (data.evidence.size() == 0 || data.evidence[0] is string)
+        && data.documentCount is int && data.documentCount >= 1 && data.documentCount <= 30
+        && data.processingTimeMs is number && data.processingTimeMs >= 0
+        && data.source in ['api', 'ui', 'import', 'backup_restore']
+        && data.usedAi is bool
+        && data.asOfDate is string && data.asOfDate.size() <= 10
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10
+        && data.tags is list && data.tags.size() <= 10
+        && (data.tags.size() == 0 || data.tags[0] is string)
+        && data.requestPayload is map
+        && data.detailsPayload is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentMeta(data) {
+      return data.keys().hasAll([
+          'docId', 'ownerId', 'docType', 'authority', 'status',
+          'contentHash', 'charCount', 'sourceFormat', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'docId', 'ownerId', 'docType', 'authority', 'status',
+          'contentHash', 'charCount', 'sourceFormat', 'createdAt'
+        ])
+        && data.docId is string && data.docId.size() >= 1 && data.docId.size() <= 64
+        && data.docId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.ownerId)
+        && data.docType is string && data.docType.size() <= 64
+        && data.authority is string && data.authority.size() <= 64
+        && data.status is string && data.status.size() <= 64
+        && data.contentHash is string && data.contentHash.size() >= 1 && data.contentHash.size() <= 128
+        && data.contentHash.matches('^[a-fA-F0-9]+$')
+        && data.charCount is int && data.charCount >= 0
+        && data.sourceFormat is string && data.sourceFormat.size() <= 32
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'actorUid', 'action', 'resourceType', 'resourceId', 'outcome', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'actorUid', 'action', 'resourceType', 'resourceId', 'outcome', 'summary', 'createdAt'
+        ])
+        && isValidId(data.actorUid)
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.resourceType is string && data.resourceType.size() >= 1 && data.resourceType.size() <= 64
+        && data.resourceId is string && data.resourceId.size() >= 1 && data.resourceId.size() <= 128
+        && data.outcome in ['success', 'denied', 'error']
+        && data.summary is string && data.summary.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSystemConfig(data) {
+      return data.keys().hasAll([
+          'schemaVersion', 'publicEvaluationEnabled', 'requireAuthForInvestigate',
+          'allowSelfRegistrationRole', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schemaVersion', 'publicEvaluationEnabled', 'requireAuthForInvestigate',
+          'allowSelfRegistrationRole', 'updatedBy', 'updatedAt'
+        ])
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10
+        && data.publicEvaluationEnabled is bool
+        && data.requireAuthForInvestigate is bool
+        && data.allowSelfRegistrationRole in ['viewer', 'analyst']
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEvaluationRun(data) {
+      return data.keys().hasAll([
+          'suiteType', 'ownerId', 'totalCases', 'passedCases', 'failedCases',
+          'passRate', 'avgLatencyMs', 'seed', 'notes', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'suiteType', 'ownerId', 'totalCases', 'passedCases', 'failedCases',
+          'passRate', 'avgLatencyMs', 'seed', 'notes', 'createdAt'
+        ])
+        && data.suiteType in ['core', 'adversarial', 'reliability', 'integrity', 'independent']
+        && isValidId(data.ownerId)
+        && data.totalCases is int && data.totalCases >= 0 && data.totalCases <= 10000
+        && data.passedCases is int && data.passedCases >= 0 && data.passedCases <= data.totalCases
+        && data.failedCases is int && data.failedCases >= 0 && data.failedCases <= data.totalCases
+        && data.passRate is number && data.passRate >= 0 && data.passRate <= 100
+        && data.avgLatencyMs is number && data.avgLatencyMs >= 0
+        && data.seed is int
+        && data.notes is string && data.notes.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBackupMeta(data) {
+      return data.keys().hasAll([
+          'ownerId', 'label', 'recordCount', 'schemaVersion', 'checksum', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'label', 'recordCount', 'schemaVersion', 'checksum', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
+        && data.recordCount is int && data.recordCount >= 0 && data.recordCount <= 100000
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10
+        && data.checksum is string && data.checksum.size() >= 1 && data.checksum.size() <= 128
+        && data.checksum.matches('^[a-fA-F0-9]+$')
+        && data.createdAt is timestamp;
+    }
+
+    // --- /users/{userId} (Non-PII profile & RBAC role) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrapAdmin() && userId == request.auth.uid) ||
+          (userId == request.auth.uid && incoming().role == 'viewer') ||
+          isAdmin()
+        );
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'schemaVersion', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Split PII collection: email isolated strictly to owner or admin
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'info' && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && docId == 'info'
+          && isValidUserPrivateInfo(incoming())
+          && incoming().uid == userId
+          && incoming().updatedAt == request.time
+          && (isOwner(userId) || isAdmin());
+        allow update: if isVerified()
+          && isValidId(userId)
+          && docId == 'info'
+          && isValidUserPrivateInfo(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && (isOwner(userId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if isValidId(userId) && docId == 'info' && isAdmin();
+      }
+    }
+
+    // --- /investigations/{investigationId} ---
+    match /investigations/{investigationId} {
+      allow get: if isValidId(investigationId) && (
+        (isVerified() && existing().ownerId == request.auth.uid) || isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified()
+        && isValidId(investigationId)
+        && isValidInvestigation(incoming())
+        && incoming().id == investigationId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(investigationId)
+        && isValidInvestigation(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['tags', 'schemaVersion', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['tags', 'question', 'asOfDate', 'schemaVersion', 'updatedAt']))
+        );
+      allow delete: if isValidId(investigationId) && (
+        (isVerified() && existing().ownerId == request.auth.uid) || isAdmin()
+      );
+
+      // Master Gate subcollection: document metadata & SHA-256 duplicate fingerprints
+      match /documents/{docRecordId} {
+        allow get: if isValidId(investigationId) && isValidId(docRecordId) && (
+          isAdmin() || (
+            isVerified() &&
+            exists(/databases/$(database)/documents/investigations/$(investigationId)) &&
+            get(/databases/$(database)/documents/investigations/$(investigationId)).data.ownerId == request.auth.uid
+          )
+        );
+        allow list: if isVerified() && (
+          isAdmin() || (
+            exists(/databases/$(database)/documents/investigations/$(investigationId)) &&
+            get(/databases/$(database)/documents/investigations/$(investigationId)).data.ownerId == request.auth.uid
+          )
+        );
+        allow create: if isVerified()
+          && isValidId(investigationId)
+          && isValidId(docRecordId)
+          && isValidDocumentMeta(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/investigations/$(investigationId))
+          && get(/databases/$(database)/documents/investigations/$(investigationId)).data.ownerId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isValidId(investigationId) && isValidId(docRecordId) && (
+          isAdmin() || (
+            isVerified() &&
+            exists(/databases/$(database)/documents/investigations/$(investigationId)) &&
+            get(/databases/$(database)/documents/investigations/$(investigationId)).data.ownerId == request.auth.uid
+          )
+        );
+      }
+    }
+
+    // --- /auditLogs/{logId} (Immutable append-only; readable only by admin) ---
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // --- /systemConfig/{configId} (Admin-managed policy & schema migrations) ---
+    match /systemConfig/{configId} {
+      allow get: if isValidId(configId) && isVerified();
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(configId)
+        && isValidSystemConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(configId)
+        && isValidSystemConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'schemaVersion', 'publicEvaluationEnabled', 'requireAuthForInvestigate',
+          'allowSelfRegistrationRole', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // --- /evaluationRuns/{runId} (Separated benchmark & independent evaluation history) ---
+    match /evaluationRuns/{runId} {
+      allow get: if isValidId(runId) && (
+        (isVerified() && existing().ownerId == request.auth.uid) || isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified()
+        && isValidId(runId)
+        && isValidEvaluationRun(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(runId) && isAdmin();
+    }
+
+    // --- /backups/{backupId} (Admin-only backup manifest records) ---
+    match /backups/{backupId} {
+      allow get: if isValidId(backupId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(backupId)
+        && isValidBackupMeta(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(backupId) && isAdmin();
+    }
+  }
+}

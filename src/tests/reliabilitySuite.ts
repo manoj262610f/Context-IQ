@@ -1,5 +1,5 @@
 import { runContextWarDecisionOnly } from '../engine/decisionEngine.ts';
-import { ContextDocument, ContextWarRequest, DecisionType } from '../engine/types.ts';
+import type { ContextDocument, ContextWarRequest, DecisionType } from '../engine/types.ts';
 import { validateContextWarRequest, validateDecisionOutput } from '../engine/validation.ts';
 import { BENCHMARK_TEST_CASES, runFullTestSuite, scoreDecisionResponse } from './testSuite.ts';
 

@@ -8,16 +8,20 @@ import {
   extractStudentFacts,
   extractStudentNameFromText,
   extractSupersessionLinks,
+  extractValidityWindow,
   isExceptionDocument,
   isPolicyDocument,
 } from './parser.ts';
-import {
+import type {
+  CitedPassage,
   ComparisonOp,
   ContextDocument,
   ContextWarRequest,
   ContextWarResponse,
+  DecisionReportSummary,
   DecisionType,
   DocumentAnalysis,
+  DocumentComparisonPair,
   ExtractedFact,
   InvestigationDetails,
   PolicyException,
@@ -46,6 +50,8 @@ interface ParsedDoc {
   requirements: PolicyRequirement[];
   facts: ExtractedFact[];
   exceptions: PolicyException[];
+  effectiveFrom?: string;
+  validUntil?: string;
   supersededBy: Set<string>;
 }
 
@@ -145,6 +151,10 @@ function findExactMinSubset(
 
 export function evaluateContextWar(request: ContextWarRequest): InvestigationDetails {
   const startTime = performance.now();
+  const effectiveAsOfDate =
+    request.as_of_date && /^\d{4}-\d{2}-\d{2}$/.test(request.as_of_date)
+      ? request.as_of_date
+      : new Date().toISOString().slice(0, 10);
   const validDocIds = new Set(request.documents.map((d) => d.id));
   const questionDrive = extractDriveName(request.question);
   const questionStudent = extractStudentNameFromText(request.question, questionDrive, validDocIds);
@@ -179,7 +189,8 @@ export function evaluateContextWar(request: ContextWarRequest): InvestigationDet
     const cleanText = cleanSegments.join(' ');
     const authorityTier = determineAuthorityTier(doc, cleanText);
     const isDraft = determineDraftStatus(doc, cleanText);
-    const explicitlySuperseded = determineExplicitSupersededFlag(doc, cleanText);
+    const explicitlySuperseded = determineExplicitSupersededFlag(doc, cleanText, effectiveAsOfDate);
+    const validityWindow = extractValidityWindow(cleanText);
     const isPolicy = isPolicyDocument(doc, cleanText);
     const isException = isExceptionDocument(doc, cleanText);
 
@@ -228,6 +239,8 @@ export function evaluateContextWar(request: ContextWarRequest): InvestigationDet
       requirements,
       facts,
       exceptions,
+      effectiveFrom: validityWindow.effectiveFrom,
+      validUntil: validityWindow.validUntil,
       supersededBy: new Set<string>(),
     };
 
@@ -432,10 +445,17 @@ export function evaluateContextWar(request: ContextWarRequest): InvestigationDet
   if (activePoliciesInScope.length === 0) {
     // Missing applicable final policy
     missingInformation.push('No active final official placement policy found for the requested drive.');
-    const candidateFallbackDocs = parsedList.filter(
-      (p) => isDocInDriveScope(p) && (p.isPolicy || p.facts.length > 0)
-    );
-    const chosen = candidateFallbackDocs.length > 0 ? [candidateFallbackDocs[0].doc.id] : [parsedList[0].doc.id];
+    const candidateFallbackDocs = parsedList
+      .filter((p) => isDocInDriveScope(p) && (p.isPolicy || p.facts.length > 0))
+      .sort((a, b) => {
+        if (a.isPolicy !== b.isPolicy) return a.isPolicy ? -1 : 1;
+        return a.doc.id.localeCompare(b.doc.id, undefined, { numeric: true });
+      });
+    const fallbackPool =
+      candidateFallbackDocs.length > 0
+        ? candidateFallbackDocs
+        : [...parsedList].sort((a, b) => a.doc.id.localeCompare(b.doc.id, undefined, { numeric: true }));
+    const chosen = [fallbackPool[0].doc.id];
 
     return buildDetails({
       request,
@@ -865,7 +885,50 @@ export function evaluateContextWar(request: ContextWarRequest): InvestigationDet
     targetDrive: questionDrive,
     targetStudent: effectiveStudent,
     evaluatedSubsetsCount: totalSubsetsEvaluated,
+    asOfDate: effectiveAsOfDate,
   });
+}
+
+function locateVerbatimPassage(
+  content: string,
+  candidate?: string
+): { quote: string; charStart: number; charEnd: number; lineNumber: number } {
+  const safeContent = content || '';
+  if (candidate && candidate.trim().length > 0) {
+    const exactIdx = safeContent.indexOf(candidate);
+    if (exactIdx >= 0) {
+      const lineNumber = safeContent.slice(0, exactIdx).split('\n').length;
+      return {
+        quote: safeContent.slice(exactIdx, exactIdx + candidate.length),
+        charStart: exactIdx,
+        charEnd: exactIdx + candidate.length,
+        lineNumber,
+      };
+    }
+    const lowerIdx = safeContent.toLowerCase().indexOf(candidate.toLowerCase());
+    if (lowerIdx >= 0) {
+      const lineNumber = safeContent.slice(0, lowerIdx).split('\n').length;
+      return {
+        quote: safeContent.slice(lowerIdx, lowerIdx + candidate.length),
+        charStart: lowerIdx,
+        charEnd: lowerIdx + candidate.length,
+        lineNumber,
+      };
+    }
+  }
+  const fallback = safeContent.slice(0, Math.min(safeContent.length, 220));
+  return {
+    quote: fallback,
+    charStart: 0,
+    charEnd: fallback.length,
+    lineNumber: 1,
+  };
+}
+
+function toVerdictLabel(decision: DecisionType): 'ELIGIBLE' | 'NOT ELIGIBLE' | 'INSUFFICIENT EVIDENCE' {
+  if (decision === 'eligible') return 'ELIGIBLE';
+  if (decision === 'ineligible') return 'NOT ELIGIBLE';
+  return 'INSUFFICIENT EVIDENCE';
 }
 
 function buildDetails(params: {
@@ -880,6 +943,7 @@ function buildDetails(params: {
   targetDrive?: string;
   targetStudent?: string;
   evaluatedSubsetsCount: number;
+  asOfDate?: string;
 }): InvestigationDetails {
   const {
     request,
@@ -893,11 +957,15 @@ function buildDetails(params: {
     targetDrive,
     targetStudent,
     evaluatedSubsetsCount,
+    asOfDate = request.as_of_date && /^\d{4}-\d{2}-\d{2}$/.test(request.as_of_date)
+      ? request.as_of_date
+      : new Date().toISOString().slice(0, 10),
   } = params;
 
   const selectedSet = new Set(evidence);
   const validIds = new Set(request.documents.map((d) => d.id));
   const validation = validateDecisionOutput({ decision, evidence }, validIds);
+  const verdictLabel = toVerdictLabel(decision);
 
   const conflictDocSet = new Set(unresolvedConflicts.flatMap((c) => c.docIds));
 
@@ -942,10 +1010,16 @@ function buildDetails(params: {
           : 'Unapproved draft policy does not hold binding authority.';
     } else if (isSup) {
       roleInDecision = 'superseded';
-      reason =
-        p.supersededBy.size > 0
-          ? `Superseded by ${Array.from(p.supersededBy).join(', ')}.`
-          : 'Explicitly marked superseded/revoked.';
+      if (p.validUntil && p.validUntil < asOfDate) {
+        reason = `Expired on ${p.validUntil} (evaluated as of ${asOfDate}).`;
+      } else if (p.effectiveFrom && p.effectiveFrom > asOfDate) {
+        reason = `Not yet effective until ${p.effectiveFrom} (evaluated as of ${asOfDate}).`;
+      } else {
+        reason =
+          p.supersededBy.size > 0
+            ? `Superseded by ${Array.from(p.supersededBy).join(', ')}.`
+            : 'Explicitly marked superseded/revoked.';
+      }
     } else if (conflictDocSet.has(p.doc.id)) {
       roleInDecision = 'conflict_participant';
       reason = 'Participant in equal-authority conflict.';
@@ -970,8 +1044,11 @@ function buildDetails(params: {
       supersedes: p.supersedes,
       corrects: p.corrects,
       date: p.doc.date,
+      effectiveFrom: p.effectiveFrom,
+      validUntil: p.validUntil,
       driveScope: p.driveScope,
       studentScope: p.studentScope,
+      originalContent: p.doc.content,
       extractedRequirements: p.requirements,
       extractedFacts: p.facts,
       extractedExceptions: p.exceptions,
@@ -982,8 +1059,10 @@ function buildDetails(params: {
     };
   });
 
+  const analysisMap = new Map(documentAnalyses.map((a) => [a.id, a]));
+
   const evidenceJustifications = evidence.map((id) => {
-    const analysis = documentAnalyses.find((a) => a.id === id);
+    const analysis = analysisMap.get(id);
     const role = analysis?.extractedRequirements.length
       ? 'Applicable Policy'
       : analysis?.extractedExceptions.length
@@ -999,6 +1078,112 @@ function buildDetails(params: {
       necessity: analysis?.reason ?? 'Required for proof completeness.',
     };
   });
+
+  // Verbatim citation-level traceability: every quote is guaranteed a literal substring of original doc.content
+  const citedPassages: CitedPassage[] = [];
+  for (const id of evidence) {
+    const a = analysisMap.get(id);
+    if (!a) continue;
+    let addedForDoc = 0;
+    for (const f of a.extractedFacts) {
+      const loc = locateVerbatimPassage(a.originalContent, f.rawSnippet);
+      citedPassages.push({
+        docId: id,
+        claim: `Student fact: ${f.label} = ${String(f.value)}`,
+        quote: loc.quote,
+        charStart: loc.charStart,
+        charEnd: loc.charEnd,
+        lineNumber: loc.lineNumber,
+      });
+      addedForDoc++;
+    }
+    for (const ex of a.extractedExceptions) {
+      const loc = locateVerbatimPassage(a.originalContent, ex.rawSnippet);
+      citedPassages.push({
+        docId: id,
+        claim: `Exception: ${ex.key} ${ex.waivesRequirement ? 'waived' : `relaxed to ${String(ex.relaxedValue)}`}`,
+        quote: loc.quote,
+        charStart: loc.charStart,
+        charEnd: loc.charEnd,
+        lineNumber: loc.lineNumber,
+      });
+      addedForDoc++;
+    }
+    if (addedForDoc === 0) {
+      const loc = locateVerbatimPassage(a.originalContent);
+      const claim = a.extractedRequirements.length > 0
+        ? `Policy criteria: ${a.extractedRequirements.map((r) => `${r.label} (${formatRequirementTarget(r.op, r.targetValue)})`).join('; ')}`
+        : a.reason;
+      citedPassages.push({
+        docId: id,
+        claim,
+        quote: loc.quote,
+        charStart: loc.charStart,
+        charEnd: loc.charEnd,
+        lineNumber: loc.lineNumber,
+      });
+    }
+  }
+
+  // Document-to-document comparison pairs for supersession, corrections, draft replacements, and conflicts
+  const documentComparisons: DocumentComparisonPair[] = [];
+  const seenPairs = new Set<string>();
+  const pushPair = (pair: DocumentComparisonPair) => {
+    const key = `${pair.fromDocId}->${pair.toDocId}:${pair.relationship}`;
+    if (seenPairs.has(key)) return;
+    seenPairs.add(key);
+    documentComparisons.push(pair);
+  };
+
+  for (const a of documentAnalyses) {
+    for (const targetId of a.supersedes) {
+      const target = analysisMap.get(targetId);
+      if (!target) continue;
+      const isCorrection = a.corrects.includes(targetId);
+      pushPair({
+        fromDocId: targetId,
+        toDocId: a.id,
+        relationship: isCorrection ? 'corrects' : 'supersedes',
+        summary: isCorrection
+          ? `${a.id} issues an official correction superseding ${targetId}.`
+          : `${a.id} explicitly supersedes ${targetId}.`,
+        fromSnippet: target.originalContent,
+        toSnippet: a.originalContent,
+      });
+    }
+    if (a.effectiveStatus === 'draft') {
+      for (const finId of a.supersededBy) {
+        const fin = analysisMap.get(finId);
+        if (!fin) continue;
+        pushPair({
+          fromDocId: a.id,
+          toDocId: finId,
+          relationship: 'replaces_draft',
+          summary: `Final policy ${finId} supersedes unapproved draft ${a.id}.`,
+          fromSnippet: a.originalContent,
+          toSnippet: fin.originalContent,
+        });
+      }
+    }
+  }
+
+  for (const conflict of unresolvedConflicts) {
+    if (conflict.docIds.length >= 2) {
+      for (let i = 0; i < conflict.docIds.length - 1; i++) {
+        const dA = analysisMap.get(conflict.docIds[i]);
+        const dB = analysisMap.get(conflict.docIds[i + 1]);
+        if (!dA || !dB) continue;
+        pushPair({
+          fromDocId: dA.id,
+          toDocId: dB.id,
+          relationship: 'conflicts',
+          summary: conflict.description,
+          fromSnippet: dA.originalContent,
+          toSnippet: dB.originalContent,
+        });
+      }
+    }
+  }
 
   const excludedDocuments = documentAnalyses
     .filter((a) => !selectedSet.has(a.id))
@@ -1017,12 +1202,116 @@ function buildDetails(params: {
           : ('redundant' as const),
     }));
 
+  // Chronological timeline summary
+  const timelineSummary = [...documentAnalyses]
+    .filter(
+      (d) =>
+        d.extractedRequirements.length > 0 ||
+        d.extractedExceptions.length > 0 ||
+        d.corrects.length > 0 ||
+        d.supersedes.length > 0 ||
+        d.supersededBy.length > 0 ||
+        d.date ||
+        selectedSet.has(d.id)
+    )
+    .sort((a, b) => {
+      const da = a.date ? Date.parse(a.date) : NaN;
+      const db = b.date ? Date.parse(b.date) : NaN;
+      if (!Number.isNaN(da) && !Number.isNaN(db)) return da - db;
+      if (!Number.isNaN(da)) return -1;
+      if (!Number.isNaN(db)) return 1;
+      return 0;
+    })
+    .map((d, idx) => ({
+      order: idx + 1,
+      docId: d.id,
+      dateLabel: d.date
+        ? d.date
+        : d.effectiveFrom
+        ? `From ${d.effectiveFrom}`
+        : d.validUntil
+        ? `Until ${d.validUntil}`
+        : `Seq #${idx + 1}`,
+      statusLabel: selectedSet.has(d.id)
+        ? 'Cited Authority'
+        : d.effectiveStatus === 'superseded'
+        ? 'Superseded'
+        : d.effectiveStatus === 'draft'
+        ? 'Draft Excluded'
+        : d.effectiveStatus === 'unofficial'
+        ? 'Unofficial Ignored'
+        : 'Out of Proof Set',
+      summary: d.reason,
+    }));
+
+  const controllingDocuments = evidenceJustifications.map((j) => {
+    const a = analysisMap.get(j.docId);
+    const passage = citedPassages.find((p) => p.docId === j.docId);
+    return {
+      docId: j.docId,
+      role: j.role,
+      authorityRationale: a
+        ? `${a.authorityTier} ${a.status} ${a.type.replace(/_/g, ' ')}${a.date ? ` (${a.date})` : ''} — ${j.necessity}`
+        : j.necessity,
+      quote: passage?.quote ?? a?.originalContent.slice(0, 220) ?? '',
+      charStart: passage?.charStart ?? 0,
+      charEnd: passage?.charEnd ?? 0,
+      lineNumber: passage?.lineNumber ?? 1,
+    };
+  });
+
+  const rejectedDocuments = excludedDocuments
+    .filter((ex) => ex.category !== 'unrelated' || documentAnalyses.find((a) => a.id === ex.docId)?.injectionDetected)
+    .map((ex) => {
+      const a = analysisMap.get(ex.docId);
+      const isConflict = a?.roleInDecision === 'conflict_participant';
+      return {
+        docId: ex.docId,
+        category: isConflict ? ('conflict' as const) : ex.category,
+        reason: ex.reason,
+        quote: a?.originalContent.slice(0, 200) ?? '',
+      };
+    });
+
+  const uncertaintyNotes: string[] = [
+    ...missingInformation,
+    ...unresolvedConflicts.map((c) => `${c.subject}: ${c.description}`),
+  ];
+  if (documentAnalyses.some((a) => a.injectionDetected)) {
+    const injectedIds = documentAnalyses.filter((a) => a.injectionDetected).map((a) => a.id).join(', ');
+    uncertaintyNotes.push(`Prompt-injection text inside ${injectedIds} was quarantined and excluded from rule/fact extraction.`);
+  }
+
+  const executiveSummary =
+    decision === 'eligible'
+      ? `Verdict is ELIGIBLE as of ${asOfDate}. Every mandatory requirement in the controlling official policy is satisfied using the minimal proof set [${evidence.join(', ')}] (${evidence.length} of ${documentAnalyses.length} submitted documents).`
+      : decision === 'ineligible'
+      ? `Verdict is NOT ELIGIBLE as of ${asOfDate}. At least one mandatory policy requirement is definitively violated, proven minimally by [${evidence.join(', ')}].`
+      : `Verdict is INSUFFICIENT EVIDENCE as of ${asOfDate}. ${
+          unresolvedConflicts.length > 0
+            ? 'An unresolved equal-authority contradiction prevents a safe determination.'
+            : 'Mandatory policy or student record evidence is missing, ambiguous, or exceeds the 5-document proof bound.'
+        } Minimal cited context: [${evidence.join(', ')}].`;
+
+  const decisionReport: DecisionReportSummary = {
+    verdictLabel,
+    executiveSummary,
+    controllingDocuments,
+    rejectedDocuments,
+    timelineSummary,
+    uncertaintyNotes,
+    deterministicGuarantee:
+      'Decision and cited evidence IDs are computed strictly by deterministic authority precedence and exact combinatorial minimization (k <= 5). Optional LLM output can never override or alter the verdict.',
+  };
+
   const processingTimeMs = Math.max(0.1, Number((performance.now() - startTime).toFixed(2)));
 
   return {
     caseId: request.case_id,
     question: request.question,
     decision,
+    verdictLabel,
+    asOfDate,
     evidence,
     processingTimeMs,
     targetDrive,
@@ -1030,6 +1319,9 @@ function buildDetails(params: {
     documentAnalyses,
     requirementEvaluations,
     evidenceJustifications,
+    citedPassages,
+    documentComparisons,
+    decisionReport,
     excludedDocuments,
     missingInformation,
     unresolvedConflicts,
@@ -1041,6 +1333,7 @@ function buildDetails(params: {
         `Evidence count ${evidence.length} <= ${MAX_EVIDENCE_IDS} maximum`,
         'Zero duplicate document IDs',
         'All cited IDs verified in submitted collection',
+        'All cited passages verified verbatim against source text',
         validation.valid ? 'Proof completeness verified' : `Validation failed: ${validation.errors.join('; ')}`,
       ],
     },

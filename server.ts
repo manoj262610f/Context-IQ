@@ -1,16 +1,22 @@
 import 'dotenv/config';
-import express, { NextFunction, Request, Response } from 'express';
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
-import { interpretDocumentsWithGemini, AiInterpretationResult } from './server/geminiInterpreter.ts';
+import { verifyFirebaseIdToken } from './server/authVerify.ts';
+import { interpretDocumentsWithGemini } from './server/geminiInterpreter.ts';
+import type { AiInterpretationResult } from './server/geminiInterpreter.ts';
+import { extractTextWithGeminiOcr } from './server/geminiOcr.ts';
 import { evaluateCounterfactual } from './src/engine/counterfactual.ts';
 import { evaluateContextWar, runContextWarDecisionOnly } from './src/engine/decisionEngine.ts';
-import { InvestigationDetails } from './src/engine/types.ts';
+import type { InvestigationDetails } from './src/engine/types.ts';
 import { validateContextWarRequest, validateDecisionOutput } from './src/engine/validation.ts';
 import { runAdversarialSuite } from './src/tests/adversarialSuite.ts';
+import { runIndependentEvaluationSuite } from './src/tests/independentEvalSuite.ts';
+import { runIntegrityAuditSuite } from './src/tests/integritySuite.ts';
 import { runReliabilityArenaSuite } from './src/tests/reliabilitySuite.ts';
 import { BENCHMARK_TEST_CASES, runFullTestSuite } from './src/tests/testSuite.ts';
 
@@ -33,7 +39,18 @@ export interface RecordedInvestigation {
   aiInterpretation?: AiInterpretationResult;
 }
 
+interface ServerAuditEvent {
+  timestamp: string;
+  method: string;
+  path: string;
+  statusCode: number;
+  actorUid: string;
+  outcome: 'success' | 'denied' | 'error';
+  summary: string;
+}
+
 const investigationHistory: RecordedInvestigation[] = [];
+const serverAuditEvents: ServerAuditEvent[] = [];
 let lastTestRunSummary: ReturnType<typeof runFullTestSuite> | null = null;
 
 function recordInvestigation(entry: RecordedInvestigation) {
@@ -43,9 +60,91 @@ function recordInvestigation(entry: RecordedInvestigation) {
   }
 }
 
+function recordServerAudit(event: Omit<ServerAuditEvent, 'timestamp'>) {
+  serverAuditEvents.unshift({
+    timestamp: new Date().toISOString(),
+    ...event,
+  });
+  if (serverAuditEvents.length > 200) {
+    serverAuditEvents.pop();
+  }
+}
+
 export function createApp() {
   const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
 
+  // Safe HTTP security headers (intentionally omits X-Frame-Options so AI Studio preview iframe works)
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+
+    // Allowlist-based CORS (never emits wildcard * on authenticated routes)
+    const origin = req.headers.origin;
+    if (origin) {
+      const configured = (process.env.ALLOWED_ORIGINS || '')
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean);
+      const isAllowed = configured.includes(origin);
+      if (isAllowed) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+      }
+      if (req.method === 'OPTIONS') {
+        res.status(isAllowed ? 204 : 403).end();
+        return;
+      }
+    }
+    next();
+  });
+
+  // Lightweight structured request logging for /api/* (never logs request bodies or secrets)
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    const start = performance.now();
+    res.on('finish', () => {
+      if (process.env.NODE_ENV !== 'test') {
+        const ms = Number((performance.now() - start).toFixed(1));
+        if (req.path !== '/health') {
+          console.info(`[API] ${req.method} ${req.baseUrl}${req.path} ${res.statusCode} ${ms}ms`);
+        }
+      }
+    });
+    next();
+  });
+
+  // In-memory sliding-window rate limit for API mutation endpoints (no external dependency)
+  const rateBuckets = new Map<string, number[]>();
+  const RATE_WINDOW_MS = 60_000;
+  const RATE_MAX_REQUESTS = 180;
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+      next();
+      return;
+    }
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const recent = (rateBuckets.get(clientIp) ?? []).filter((ts) => now - ts < RATE_WINDOW_MS);
+    if (recent.length >= RATE_MAX_REQUESTS) {
+      res.setHeader('Retry-After', String(Math.ceil(RATE_WINDOW_MS / 1000)));
+      res.status(429).json({ error: 'Rate limit exceeded. Please retry shortly.' });
+      return;
+    }
+    recent.push(now);
+    rateBuckets.set(clientIp, recent);
+    if (rateBuckets.size > 1000) {
+      const oldestKey = rateBuckets.keys().next().value;
+      if (oldestKey) rateBuckets.delete(oldestKey);
+    }
+    next();
+  });
+
+  // Dedicated larger body limit strictly for multimodal OCR uploads
+  app.use('/api/ocr/extract', express.json({ limit: '6mb' }));
   app.use(express.json({ limit: '1mb' }));
 
   // Handle malformed JSON safely with HTTP 400
@@ -71,7 +170,23 @@ export function createApp() {
 
   // Required Hackathon API Endpoint: POST /api/context-war
   // Returns ONLY { decision, evidence } on 200 OK
-  app.post('/api/context-war', (req: Request, res: Response) => {
+  app.post('/api/context-war', async (req: Request, res: Response) => {
+    if (process.env.REQUIRE_AUTH_FOR_EVALUATE === 'true') {
+      const verified = await verifyFirebaseIdToken(req.headers.authorization);
+      if (!verified || !verified.emailVerified) {
+        recordServerAudit({
+          method: 'POST',
+          path: '/api/context-war',
+          statusCode: 401,
+          actorUid: 'anonymous',
+          outcome: 'denied',
+          summary: 'Rejected unauthenticated evaluation while REQUIRE_AUTH_FOR_EVALUATE is enabled.',
+        });
+        res.status(401).json({ error: 'Verified Firebase Bearer token required.' });
+        return;
+      }
+    }
+
     const validation = validateContextWarRequest(req.body);
     if (!validation.valid || !validation.sanitized) {
       res.status(400).json({ error: validation.error ?? 'Invalid request payload.' });
@@ -112,6 +227,22 @@ export function createApp() {
 
   // Full Investigation Endpoint for Context IQ UI (deterministic engine + optional Gemini interpretation)
   app.post('/api/investigate', async (req: Request, res: Response) => {
+    if (process.env.REQUIRE_AUTH_FOR_EVALUATE === 'true') {
+      const verified = await verifyFirebaseIdToken(req.headers.authorization);
+      if (!verified || !verified.emailVerified) {
+        recordServerAudit({
+          method: 'POST',
+          path: '/api/investigate',
+          statusCode: 401,
+          actorUid: 'anonymous',
+          outcome: 'denied',
+          summary: 'Rejected unauthenticated investigation while REQUIRE_AUTH_FOR_EVALUATE is enabled.',
+        });
+        res.status(401).json({ error: 'Verified Firebase Bearer token required.' });
+        return;
+      }
+    }
+
     const validation = validateContextWarRequest(req.body);
     if (!validation.valid || !validation.sanitized) {
       res.status(400).json({ error: validation.error ?? 'Invalid request payload.' });
@@ -212,10 +343,125 @@ export function createApp() {
     });
   });
 
-  // Clear history if requested by user
-  app.delete('/api/investigations', (_req: Request, res: Response) => {
+  // Protected Admin Endpoint: Clear server-side volatile history buffer
+  app.delete('/api/investigations', async (req: Request, res: Response) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      recordServerAudit({
+        method: 'DELETE',
+        path: '/api/investigations',
+        statusCode: 401,
+        actorUid: 'anonymous',
+        outcome: 'denied',
+        summary: 'Blocked unauthenticated attempt to clear server investigation buffer.',
+      });
+      res.status(401).json({ error: 'Authentication required for administrative history reset.' });
+      return;
+    }
+    if (!verified.isAdmin) {
+      recordServerAudit({
+        method: 'DELETE',
+        path: '/api/investigations',
+        statusCode: 403,
+        actorUid: verified.uid,
+        outcome: 'denied',
+        summary: 'Blocked non-admin attempt to clear server investigation buffer.',
+      });
+      res.status(403).json({ error: 'Administrator privileges required.' });
+      return;
+    }
+    const clearedCount = investigationHistory.length;
     investigationHistory.length = 0;
-    res.json({ cleared: true });
+    recordServerAudit({
+      method: 'DELETE',
+      path: '/api/investigations',
+      statusCode: 200,
+      actorUid: verified.uid,
+      outcome: 'success',
+      summary: `Cleared ${clearedCount} volatile server buffer entries.`,
+    });
+    res.json({ cleared: true, clearedCount });
+  });
+
+  // Multimodal OCR Extraction Endpoint for Scanned PDFs & Document Images
+  app.post('/api/ocr/extract', async (req: Request, res: Response) => {
+    if (process.env.REQUIRE_AUTH_FOR_EVALUATE === 'true') {
+      const verified = await verifyFirebaseIdToken(req.headers.authorization);
+      if (!verified || !verified.emailVerified) {
+        res.status(401).json({ error: 'Verified Firebase Bearer token required for OCR.' });
+        return;
+      }
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const base64Data = typeof body.base64Data === 'string' ? body.base64Data : '';
+    const mimeType = typeof body.mimeType === 'string' ? body.mimeType : '';
+    const filename = typeof body.filename === 'string' ? body.filename.slice(0, 120) : undefined;
+
+    if (!base64Data || !mimeType) {
+      res.status(400).json({ error: 'Both "base64Data" and "mimeType" are required.' });
+      return;
+    }
+
+    const result = await extractTextWithGeminiOcr({ base64Data, mimeType, filename });
+    recordServerAudit({
+      method: 'POST',
+      path: '/api/ocr/extract',
+      statusCode: result.ok ? 200 : result.statusCode ?? 502,
+      actorUid: 'workspace',
+      outcome: result.ok ? 'success' : 'error',
+      summary: result.ok
+        ? `OCR extracted ${result.text.length} chars (${mimeType}) in ${result.processingTimeMs}ms.`
+        : `OCR rejected/failed (${mimeType}): ${(result.error ?? 'error').slice(0, 120)}`,
+    });
+
+    if (!result.ok) {
+      res.status(result.statusCode ?? 502).json({ error: result.error ?? 'OCR extraction failed.' });
+      return;
+    }
+
+    res.status(200).json({
+      text: result.text,
+      model: result.model,
+      confidenceNote: result.confidenceNote,
+      processingTimeMs: result.processingTimeMs,
+    });
+  });
+
+  // Protected Administrative Status & Operational Audit Endpoints
+  app.get('/api/admin/status', async (req: Request, res: Response) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    if (!verified.isAdmin) {
+      res.status(403).json({ error: 'Administrator privileges required.' });
+      return;
+    }
+    res.json({
+      status: 'ok',
+      adminUid: verified.uid,
+      requireAuthForEvaluate: process.env.REQUIRE_AUTH_FOR_EVALUATE === 'true',
+      corsAllowlistConfigured: Boolean(process.env.ALLOWED_ORIGINS?.trim()),
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
+      volatileBufferCount: investigationHistory.length,
+      serverAuditEventCount: serverAuditEvents.length,
+      schemaVersion: 2,
+    });
+  });
+
+  app.get('/api/admin/audit-logs', async (req: Request, res: Response) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    if (!verified.isAdmin) {
+      res.status(403).json({ error: 'Administrator privileges required.' });
+      return;
+    }
+    res.json({ events: serverAuditEvents.slice(0, 100) });
   });
 
   // Test Laboratory endpoints (executes real test suite against the engine)
@@ -294,8 +540,31 @@ export function createApp() {
 
   // Reliability Arena endpoint (135 deterministic tests)
   app.post('/api/tests/reliability/run', (req: Request, res: Response) => {
-    const seed = typeof req.body?.seed === 'number' ? req.body.seed : 20260901;
+    const seed = typeof req.body?.seed === 'number' && Number.isFinite(req.body.seed) ? req.body.seed : 20260901;
     res.json(runReliabilityArenaSuite(seed));
+  });
+
+  // Integrity & Traceability Audit Suite (boundary dates, verbatim citations, consistency, AI guardrails)
+  app.post('/api/tests/integrity/run', (_req: Request, res: Response) => {
+    res.json(runIntegrityAuditSuite());
+  });
+
+  // Independent Adversarial Evaluation Suite (220 unseen cases across 22 categories, separate from dev benchmarks)
+  app.post('/api/tests/independent/run', (req: Request, res: Response) => {
+    const seed = typeof req.body?.seed === 'number' && Number.isFinite(req.body.seed) ? req.body.seed : 20261218;
+    res.json(runIndependentEvaluationSuite(Math.floor(seed)));
+  });
+
+  // Explicit JSON 404 for unknown /api/* paths so SPA fallback never masks missing API routes
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+
+  // Global safe error handler (prevents leaking stack traces to clients)
+  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('[SERVER_ERROR]', err.message);
+    if (res.headersSent) return;
+    res.status(500).json({ error: 'Internal server error.' });
   });
 
   return app;

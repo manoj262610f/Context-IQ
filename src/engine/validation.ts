@@ -1,4 +1,4 @@
-import { ContextDocument, ContextWarRequest, ContextWarResponse, DecisionType } from './types.ts';
+import type { ContextDocument, ContextWarRequest, ContextWarResponse, DecisionType } from './types.ts';
 
 export const MAX_DOCUMENTS = 30;
 export const MAX_EVIDENCE_IDS = 5;
@@ -128,12 +128,26 @@ export function validateContextWarRequest(payload: unknown): ValidationResult {
     sanitizedDocs.push(sanitizedDoc);
   }
 
+  let asOfDate: string | undefined;
+  if (body.as_of_date !== undefined && body.as_of_date !== null && body.as_of_date !== '') {
+    if (typeof body.as_of_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.as_of_date.trim())) {
+      return { valid: false, error: 'Invalid "as_of_date": must use YYYY-MM-DD ISO date format.' };
+    }
+    const candidate = body.as_of_date.trim();
+    const parsedDate = new Date(`${candidate}T00:00:00Z`);
+    if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== candidate) {
+      return { valid: false, error: `Invalid calendar date for "as_of_date": "${candidate}".` };
+    }
+    asOfDate = candidate;
+  }
+
   return {
     valid: true,
     sanitized: {
       case_id: body.case_id.trim(),
       question: body.question.trim(),
       documents: sanitizedDocs,
+      ...(asOfDate ? { as_of_date: asOfDate } : {}),
     },
   };
 }

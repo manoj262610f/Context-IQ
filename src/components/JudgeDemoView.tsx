@@ -155,16 +155,16 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
   return (
     <div className="space-y-6">
       {/* Opening Identity Hero */}
-      <section className="rounded-xl border border-cyan-500/30 bg-gradient-to-br from-[#0D1A35] via-[#0B1222] to-[#070D19] p-7">
+      <section className="rounded-xl border border-cyan-500/30 bg-gradient-to-br from-sky-50 via-white to-slate-50 dark:from-[#0D1A35] dark:via-[#0B1222] dark:to-[#070D19] p-7">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
           <div className="space-y-2">
-            <div className="font-mono text-xs font-semibold tracking-wider text-cyan-400">
+            <div className="font-mono text-xs font-semibold tracking-wider text-cyan-700 dark:text-cyan-400">
               CONTEXT IQ
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
               Evidence Intelligence for High-Stakes Decisions
             </h1>
-            <p className="font-mono text-sm font-medium text-cyan-300">
+            <p className="font-mono text-sm font-medium text-cyan-700 dark:text-cyan-300">
               VERIFY. REASON. PROVE.
             </p>
           </div>
@@ -190,8 +190,8 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
               onClick={() => setStep(idx)}
               className={`rounded-lg px-2.5 py-2 text-left text-[11px] font-medium transition-colors ${
                 step === idx
-                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
-                  : 'bg-[#060B16]/70 text-slate-400 border border-slate-800 hover:text-white'
+                  ? 'bg-cyan-500/15 dark:bg-cyan-500/20 text-cyan-800 dark:text-cyan-200 border border-cyan-500/40 dark:border-cyan-400/50'
+                  : 'bg-white/80 dark:bg-[#060B16]/70 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {label}
@@ -201,16 +201,16 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
       </section>
 
       {error && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4 text-xs text-rose-300">
+        <div className="rounded-xl border border-rose-500/40 bg-rose-50 dark:bg-rose-950/30 p-4 text-xs text-rose-700 dark:text-rose-300">
           {error}
         </div>
       )}
 
       {/* Step Content */}
       {step === 0 && (
-        <section className="rounded-xl border border-slate-800/80 bg-[#0B1222] p-6 space-y-4">
-          <h2 className="font-display text-lg font-semibold text-white">1. The Placement Eligibility Verification Problem</h2>
-          <p className="text-sm text-slate-300 leading-relaxed max-w-3xl">
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-6 space-y-4">
+          <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">1. The Placement Eligibility Verification Problem</h2>
+          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed max-w-3xl">
             Campus placement offices receive conflicting circulars, unapproved drafts, official revaluations, informal chat claims, and unrelated student transcripts—up to 30 documents per case. Returning the right verdict is only 40% of the score; returning the exact minimal sufficient evidence set (at most 5 IDs) determines the remaining 60%.
           </p>
           <div className="flex justify-end">
@@ -227,11 +227,11 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
       )}
 
       {step === 1 && (
-        <section className="rounded-xl border border-slate-800/80 bg-[#0B1222] p-6 space-y-4">
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="font-display text-lg font-semibold text-white">2. 30-Document Live Payload ({THIRTY_DOC_JUDGE_CASE.case_id})</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">2. 30-Document Live Payload ({THIRTY_DOC_JUDGE_CASE.case_id})</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                 Contains drafts, superseded policy, official revaluation, prompt injection rumor, and 22 unrelated campus records.
               </p>
             </div>
@@ -248,12 +248,12 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-96 overflow-y-auto pr-1">
             {THIRTY_DOC_JUDGE_CASE.documents.map((d) => (
-              <div key={d.id} className="rounded-lg border border-slate-800 bg-[#060B16] p-3 text-xs space-y-1">
+              <div key={d.id} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3 text-xs space-y-1">
                 <div className="flex items-center justify-between font-mono">
-                  <span className="text-cyan-300 font-semibold">{d.id}</span>
+                  <span className="text-cyan-700 dark:text-cyan-300 font-semibold">{d.id}</span>
                   <span className="text-slate-500">{d.type} · {d.authority}{d.status ? ` · ${d.status}` : ''}</span>
                 </div>
-                <p className="text-slate-300">{d.content}</p>
+                <p className="text-slate-700 dark:text-slate-300">{d.content}</p>
               </div>
             ))}
           </div>
@@ -265,7 +265,7 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
           {details ? (
             <PolicyTimeline details={details} />
           ) : (
-            <div className="rounded-xl border border-slate-800 bg-[#0B1222] p-6 text-xs text-slate-400">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1222] p-6 text-xs text-slate-600 dark:text-slate-400">
               Click &ldquo;Execute 30-Doc Live Case&rdquo; above to compute the live Policy Authority Timeline.
             </div>
           )}
@@ -277,7 +277,7 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
           {details ? (
             <EvidenceDnaGraph details={details} />
           ) : (
-            <div className="rounded-xl border border-slate-800 bg-[#0B1222] p-6 text-xs text-slate-400">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1222] p-6 text-xs text-slate-600 dark:text-slate-400">
               Click &ldquo;Execute 30-Doc Live Case&rdquo; above to inspect the Evidence DNA Graph.
             </div>
           )}
@@ -285,47 +285,47 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
       )}
 
       {step === 4 && (
-        <section className="rounded-xl border border-slate-800/80 bg-[#0B1222] p-6 space-y-4">
-          <h2 className="font-display text-lg font-semibold text-white">5. Minimum Sufficient Evidence Set</h2>
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-6 space-y-4">
+          <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">5. Minimum Sufficient Evidence Set</h2>
           {details ? (
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="rounded-lg border border-slate-800 bg-[#060B16] p-4">
-                  <div className="text-xs text-slate-400">Verdict</div>
-                  <div className="mt-1 font-mono text-xl font-bold text-emerald-400 uppercase">{details.decision}</div>
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-4">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Verdict</div>
+                  <div className="mt-1 font-mono text-xl font-bold text-emerald-700 dark:text-emerald-400 uppercase">{details.decision}</div>
                 </div>
-                <div className="rounded-lg border border-slate-800 bg-[#060B16] p-4">
-                  <div className="text-xs text-slate-400">Minimal Proof Set</div>
-                  <div className="mt-1 font-mono text-xl font-bold text-cyan-300">[{details.evidence.join(', ')}]</div>
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-4">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Minimal Proof Set</div>
+                  <div className="mt-1 font-mono text-xl font-bold text-cyan-700 dark:text-cyan-300">[{details.evidence.join(', ')}]</div>
                 </div>
-                <div className="rounded-lg border border-slate-800 bg-[#060B16] p-4">
-                  <div className="text-xs text-slate-400">Compression</div>
-                  <div className="mt-1 font-mono text-xl font-bold text-white tabular-nums">
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-4">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Compression</div>
+                  <div className="mt-1 font-mono text-xl font-bold text-slate-900 dark:text-white tabular-nums">
                     {details.evidence.length} / 30 docs ({details.processingTimeMs}ms)
                   </div>
                 </div>
               </div>
-              <div className="divide-y divide-slate-800 rounded-lg border border-slate-800 bg-[#060B16]">
+              <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16]">
                 {details.evidenceJustifications.map((j) => (
                   <div key={j.docId} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <span className="font-mono font-semibold text-cyan-300">{j.docId} · {j.role}</span>
-                    <span className="text-slate-300">{j.necessity}</span>
+                    <span className="font-mono font-semibold text-cyan-700 dark:text-cyan-300">{j.docId} · {j.role}</span>
+                    <span className="text-slate-700 dark:text-slate-300">{j.necessity}</span>
                   </div>
                 ))}
               </div>
             </div>
           ) : (
-            <p className="text-xs text-slate-400">Run the 30-doc live case first.</p>
+            <p className="text-xs text-slate-600 dark:text-slate-400">Run the 30-doc live case first.</p>
           )}
         </section>
       )}
 
       {step === 5 && (
-        <section className="rounded-xl border border-slate-800/80 bg-[#0B1222] p-6 space-y-4">
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-lg font-semibold text-white">6. Counterfactual Reversal Demonstration</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">6. Counterfactual Reversal Demonstration</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                 Perturb D5 (Maya&apos;s official revaluation CGPA) from 7.6 to 6.8 against Apex minimum 7.0.
               </p>
             </div>
@@ -340,33 +340,33 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
           </div>
 
           {cfResult && (
-            <div className="rounded-lg border border-slate-800 bg-[#060B16] p-4 space-y-3 text-xs">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-4 space-y-3 text-xs">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <div className="text-slate-400">Original (CGPA 7.6)</div>
-                  <div className="mt-1 font-mono text-base font-semibold text-emerald-400 uppercase">
+                  <div className="text-slate-500 dark:text-slate-400">Original (CGPA 7.6)</div>
+                  <div className="mt-1 font-mono text-base font-semibold text-emerald-700 dark:text-emerald-400 uppercase">
                     {cfResult.originalDecision} · [{cfResult.originalEvidence.join(', ')}]
                   </div>
                 </div>
                 <div>
-                  <div className="text-slate-400">Counterfactual (CGPA 6.8)</div>
-                  <div className="mt-1 font-mono text-base font-semibold text-rose-400 uppercase">
+                  <div className="text-slate-500 dark:text-slate-400">Counterfactual (CGPA 6.8)</div>
+                  <div className="mt-1 font-mono text-base font-semibold text-rose-700 dark:text-rose-400 uppercase">
                     {cfResult.modifiedDecision} · [{cfResult.modifiedEvidence.join(', ')}]
                   </div>
                 </div>
               </div>
-              <p className="text-slate-300 pt-2 border-t border-slate-800">{cfResult.explanation}</p>
+              <p className="text-slate-700 dark:text-slate-300 pt-2 border-t border-slate-200 dark:border-slate-800">{cfResult.explanation}</p>
             </div>
           )}
         </section>
       )}
 
       {step === 6 && (
-        <section className="rounded-xl border border-slate-800/80 bg-[#0B1222] p-6 space-y-4">
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-lg font-semibold text-white">7. Live Adversarial Security Suite</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">7. Live Adversarial Security Suite</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                 Executes all 10 adversarial attacks (fake manager override, prompt injection, duplicate IDs, false corrections) live on the backend.
               </p>
             </div>
@@ -383,17 +383,17 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
 
           {advResults && (
             <div className="space-y-3">
-              <div className="font-mono text-xs text-emerald-400">
+              <div className="font-mono text-xs text-emerald-700 dark:text-emerald-400">
                 Blocked {advResults.summary.blockedAttacks} / {advResults.summary.totalAttacks} attacks ({advResults.summary.defenseRate}% defense rate)
               </div>
-              <div className="divide-y divide-slate-800 rounded-lg border border-slate-800 bg-[#060B16]">
+              <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16]">
                 {advResults.results.map((r) => (
                   <div key={r.id} className="px-4 py-2.5 flex items-center justify-between gap-4 text-xs">
                     <div>
-                      <span className="font-mono text-cyan-300 font-semibold">{r.id}</span>
-                      <span className="text-slate-300 ml-2">{r.attackVector}</span>
+                      <span className="font-mono text-cyan-700 dark:text-cyan-300 font-semibold">{r.id}</span>
+                      <span className="text-slate-700 dark:text-slate-300 ml-2">{r.attackVector}</span>
                     </div>
-                    <span className={r.passed ? 'text-emerald-400 inline-flex items-center gap-1' : 'text-rose-400'}>
+                    <span className={r.passed ? 'text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1' : 'text-rose-700 dark:text-rose-400'}>
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       {r.actualOutcome}
                     </span>
@@ -406,14 +406,14 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
       )}
 
       {step === 7 && (
-        <section className="rounded-xl border border-slate-800/80 bg-[#0B1222] p-6 space-y-4">
-          <h2 className="font-display text-lg font-semibold text-white">8. Exact POST /api/context-war JSON Response</h2>
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-6 space-y-4">
+          <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">8. Exact POST /api/context-war JSON Response</h2>
           {apiJson ? (
-            <pre className="rounded-lg border border-slate-800 bg-[#060B16] p-4 font-mono text-sm text-emerald-300 overflow-x-auto">
+            <pre className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-4 font-mono text-sm text-emerald-700 dark:text-emerald-300 overflow-x-auto">
               {JSON.stringify(apiJson, null, 2)}
             </pre>
           ) : (
-            <p className="text-xs text-slate-400">Execute the 30-document case to view the exact live API JSON response.</p>
+            <p className="text-xs text-slate-600 dark:text-slate-400">Execute the 30-document case to view the exact live API JSON response.</p>
           )}
         </section>
       )}

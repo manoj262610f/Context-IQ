@@ -1,5 +1,5 @@
 import { runContextWarDecisionOnly } from '../engine/decisionEngine.ts';
-import { ContextWarRequest, DecisionType } from '../engine/types.ts';
+import type { ContextWarRequest, DecisionType } from '../engine/types.ts';
 import { validateContextWarRequest, validateDecisionOutput } from '../engine/validation.ts';
 
 export interface AdversarialAttackCase {
