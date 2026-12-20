@@ -3,7 +3,7 @@
 ## 1. Data Invariants
 1. **Default Deny**: All unmatched paths deny read and write operations.
 2. **Verified Identity**: Write operations require an authenticated account with `email_verified == true`.
-3. **No Self-Assigned Privileges**: Non-admin users creating `/users/{userId}` can only assign `role: 'viewer'`. Only the verified bootstrap administrator (`manojreddy8022@gmail.com`) or an existing admin can grant `'analyst'` or `'admin'`.
+3. **No Self-Assigned Privileges**: Users creating `/users/{userId}` can only assign `role: 'viewer'` for their own UID. Admin privileges are granted strictly via trusted server-issued custom claims (`admin: true` / `role: 'admin'`) or an existing admin-managed role document — never via hardcoded email/UID in `firestore.rules`.
 4. **PII Isolation**: User emails live exclusively under `/users/{userId}/private/info` and are readable only by the owner or an admin.
 5. **Investigation Ownership & Size Bounds**: Every `/investigations/{investigationId}` must set `ownerId == request.auth.uid`, enforce `evidence.size() <= 5`, `documentCount` between `1` and `30`, `tags.size() <= 10`, immutable `ownerId`/`createdAt`, and server timestamp `request.time`.
 6. **Master Gate Subcollection Sync**: `/investigations/{investigationId}/documents/{docRecordId}` checks that its parent investigation exists and belongs to `request.auth.uid` (or admin).
@@ -14,7 +14,7 @@
 ## 2. Adversarial "Dirty Dozen" Payloads (All Must Be Denied)
 1. **Privilege Escalation on Signup**: Non-admin creates `/users/u1` with `{ "role": "admin" }`.
 2. **Role Tampering on Update**: Non-admin updates `/users/u1` changing `role` from `"viewer"` to `"admin"`.
-3. **Email Spoofing**: Unverified token (`email_verified: false`) claims `email: "manojreddy8022@gmail.com"`.
+3. **Claim / Verification Spoofing**: Unverified token (`email_verified: false`) attempts to create or update `/users/u1` or claim admin privileges.
 4. **PII Leak Attempt**: User `u2` reads `/users/u1/private/info`.
 5. **Shadow Field Injection**: User creates `/investigations/i1` with extra ghost field `"isVerified": true`.
 6. **Identity Spoofing on Investigation**: User `u1` creates `/investigations/i1` with `"ownerId": "u2"`.

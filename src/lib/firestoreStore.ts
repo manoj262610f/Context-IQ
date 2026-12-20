@@ -16,7 +16,7 @@ import {
 } from 'firebase/firestore';
 import type { ContextWarRequest, InvestigationDetails } from '../engine/types.ts';
 import { validateContextWarRequest } from '../engine/validation.ts';
-import { BOOTSTRAP_ADMIN_EMAIL, db, handleFirestoreError, OperationType } from './firebase.ts';
+import { db, handleFirestoreError, OperationType } from './firebase.ts';
 
 export type UserRole = 'admin' | 'analyst' | 'viewer';
 
@@ -74,12 +74,41 @@ export interface AuditLogRecord {
   timestamp: string;
 }
 
-export interface SystemConfigRecord {
+export interface PublicSettingsRecord {
   schemaVersion: number;
   publicEvaluationEnabled: boolean;
   requireAuthForInvestigate: boolean;
+}
+
+export interface SystemConfigRecord extends PublicSettingsRecord {
   allowSelfRegistrationRole: 'viewer' | 'analyst';
   updatedBy: string;
+}
+
+export const ALLOWED_CLIENT_ACTIVITY_ACTIONS = [
+  'AUTH_SIGN_IN',
+  'AUTH_SIGN_OUT',
+  'INVESTIGATION_SAVE',
+  'INVESTIGATION_DELETE',
+  'BACKUP_EXPORT',
+  'BACKUP_RESTORE',
+  'REPORT_EXPORT',
+] as const;
+
+export type ClientActivityAction = (typeof ALLOWED_CLIENT_ACTIVITY_ACTIONS)[number];
+const CLIENT_ACTIVITY_ACTION_SET = new Set<string>(ALLOWED_CLIENT_ACTIVITY_ACTIONS);
+const CLIENT_ACTIVITY_RESOURCE_SET = new Set(['session', 'investigation', 'backup', 'report']);
+
+export interface ClientActivityRecord {
+  id: string;
+  actorUid: string;
+  action: ClientActivityAction;
+  resourceType: 'session' | 'investigation' | 'backup' | 'report';
+  resourceId: string;
+  outcome: 'success' | 'error';
+  summary: string;
+  provenance: 'client';
+  timestamp: string;
 }
 
 export interface EvaluationRunSummaryRecord {
@@ -181,62 +210,142 @@ export function migrateInvestigationSchema(id: string, raw: Record<string, unkno
   };
 }
 
-/** Ensures a verified user has a profile doc (non-PII) and isolated private email doc. */
+const VALID_UID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+const inFlightProfiles = new Map<string, Promise<UserProfileRecord>>();
+
+function normalizeDisplayName(user: User, override?: string): string {
+  const raw = override ?? user.displayName ?? user.email?.split('@')[0] ?? 'Workspace User';
+  const trimmed = raw.trim().slice(0, 120);
+  return trimmed.length > 0 ? trimmed : 'Workspace User';
+}
+
+export function buildInitialUserProfilePayload(user: Pick<User, 'uid' | 'displayName' | 'email'>): {
+  uid: string;
+  displayName: string;
+  role: 'viewer';
+  schemaVersion: number;
+} {
+  return {
+    uid: user.uid,
+    displayName: normalizeDisplayName(user as User),
+    role: 'viewer',
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+  };
+}
+
+/** Ensures a verified user has a least-privilege profile doc (non-PII) and isolated private email doc. */
 export async function ensureUserProfile(user: User): Promise<UserProfileRecord> {
-  const uid = sanitizeFirestoreId(user.uid, 'user');
-  const isBootstrap =
-    Boolean(user.emailVerified) &&
-    typeof user.email === 'string' &&
-    user.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+  const uid = user.uid;
+  if (!VALID_UID_PATTERN.test(uid)) {
+    throw new Error('Authenticated user UID does not match the required Firestore document ID format.');
+  }
+  if (!user.emailVerified) {
+    throw new Error('A verified Google email address is required before creating your workspace profile.');
+  }
 
-  const profileRef = doc(db, 'users', uid);
-  try {
-    const snap = await getDoc(profileRef);
-    let profile: UserProfileRecord;
+  const existingPromise = inFlightProfiles.get(uid);
+  if (existingPromise) {
+    return existingPromise;
+  }
 
-    if (snap.exists()) {
-      const data = snap.data() as UserProfileRecord;
-      profile = {
-        uid,
-        displayName: data.displayName || user.displayName || 'Workspace User',
-        role: isBootstrap ? 'admin' : data.role || 'viewer',
-        schemaVersion: data.schemaVersion || CURRENT_SCHEMA_VERSION,
-      };
-    } else {
-      const initialRole: UserRole = isBootstrap ? 'admin' : 'viewer';
-      const displayName = (user.displayName || user.email?.split('@')[0] || 'Workspace User').slice(0, 120);
-      await setDoc(profileRef, {
-        uid,
-        displayName,
-        role: initialRole,
-        schemaVersion: CURRENT_SCHEMA_VERSION,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      profile = {
-        uid,
-        displayName,
-        role: initialRole,
-        schemaVersion: CURRENT_SCHEMA_VERSION,
-      };
+  const task = (async (): Promise<UserProfileRecord> => {
+    const profilePath = `users/${uid}`;
+    const profileRef = doc(db, 'users', uid);
+
+    let snap;
+    try {
+      snap = await getDoc(profileRef);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, profilePath);
     }
 
-    // Store email strictly in isolated PII subdocument
-    if (user.email) {
-      const piiRef = doc(db, 'users', uid, 'private', 'info');
-      const piiSnap = await getDoc(piiRef);
-      if (!piiSnap.exists()) {
-        await setDoc(piiRef, {
-          uid,
-          email: user.email.slice(0, 254),
+    let profile: UserProfileRecord;
+    if (snap.exists()) {
+      const data = snap.data() as Partial<UserProfileRecord>;
+      const storedRole: UserRole =
+        data.role === 'admin' || data.role === 'analyst' || data.role === 'viewer'
+          ? data.role
+          : 'viewer';
+      profile = {
+        uid,
+        displayName:
+          typeof data.displayName === 'string' && data.displayName.trim().length > 0
+            ? data.displayName
+            : normalizeDisplayName(user),
+        role: storedRole,
+        schemaVersion:
+          typeof data.schemaVersion === 'number' ? data.schemaVersion : CURRENT_SCHEMA_VERSION,
+      };
+    } else {
+      const initial = buildInitialUserProfilePayload(user);
+      try {
+        await setDoc(profileRef, {
+          uid: initial.uid,
+          displayName: initial.displayName,
+          role: initial.role,
+          schemaVersion: initial.schemaVersion,
+          createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, profilePath);
+      }
+      profile = { ...initial };
+    }
+
+    // Store email strictly in isolated PII subdocument (create only when missing; no redundant writes)
+    if (user.email && user.email.trim().length >= 3) {
+      const piiPath = `users/${uid}/private/info`;
+      const piiRef = doc(db, 'users', uid, 'private', 'info');
+      let piiSnap;
+      try {
+        piiSnap = await getDoc(piiRef);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.GET, piiPath);
+      }
+      if (!piiSnap.exists()) {
+        try {
+          await setDoc(piiRef, {
+            uid,
+            email: user.email.trim().slice(0, 254),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.CREATE, piiPath);
+        }
       }
     }
 
     return profile;
+  })();
+
+  inFlightProfiles.set(uid, task);
+  try {
+    return await task;
+  } finally {
+    inFlightProfiles.delete(uid);
+  }
+}
+
+/** Updates only the user-approved displayName field on the authenticated user's own profile. */
+export async function updateOwnDisplayName(user: User, nextDisplayName: string): Promise<string> {
+  const uid = user.uid;
+  if (!VALID_UID_PATTERN.test(uid)) {
+    throw new Error('Invalid user ID.');
+  }
+  const cleanName = nextDisplayName.trim().slice(0, 120);
+  if (cleanName.length < 1) {
+    throw new Error('Display name cannot be empty.');
+  }
+  const profilePath = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      displayName: cleanName,
+      updatedAt: serverTimestamp(),
+    });
+    return cleanName;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
+    handleFirestoreError(error, OperationType.UPDATE, profilePath);
   }
 }
 
@@ -395,24 +504,56 @@ export async function deleteInvestigationRecord(id: string): Promise<void> {
   }
 }
 
+/**
+ * Appends an allowlisted non-privileged client activity event to /activityEvents.
+ * Privileged security audit logs (/auditLogs) reject all client writes.
+ */
 export async function logAuditEvent(
   actorUid: string,
   entry: Omit<AuditLogRecord, 'id' | 'actorUid' | 'timestamp'>
 ): Promise<void> {
+  if (!CLIENT_ACTIVITY_ACTION_SET.has(entry.action)) return;
+  if (!CLIENT_ACTIVITY_RESOURCE_SET.has(entry.resourceType)) return;
+  if (entry.outcome !== 'success' && entry.outcome !== 'error') return;
+
   const safeActor = sanitizeFirestoreId(actorUid, 'user');
-  const logId = sanitizeFirestoreId(`log-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, 'log');
+  const eventId = sanitizeFirestoreId(`act-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, 'act');
   try {
-    await setDoc(doc(db, 'auditLogs', logId), {
+    await setDoc(doc(db, 'activityEvents', eventId), {
       actorUid: safeActor,
-      action: entry.action.slice(0, 80),
-      resourceType: entry.resourceType.slice(0, 64),
+      action: entry.action,
+      resourceType: entry.resourceType,
       resourceId: sanitizeFirestoreId(entry.resourceId, 'res').slice(0, 128),
       outcome: entry.outcome,
-      summary: entry.summary.slice(0, 500),
+      summary: (entry.summary.trim() || entry.action).slice(0, 240),
+      provenance: 'client',
       createdAt: serverTimestamp(),
     });
   } catch {
-    // Do not interrupt core user flow if audit logging fails while offline
+    // Do not interrupt core user flow if activity logging fails while offline
+  }
+}
+
+export async function loadActivityEvents(): Promise<ClientActivityRecord[]> {
+  try {
+    const q = query(collection(db, 'activityEvents'), orderBy('createdAt', 'desc'), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        actorUid: String(data.actorUid ?? ''),
+        action: data.action as ClientActivityAction,
+        resourceType: data.resourceType as ClientActivityRecord['resourceType'],
+        resourceId: String(data.resourceId ?? ''),
+        outcome: data.outcome === 'error' ? 'error' : 'success',
+        summary: String(data.summary ?? ''),
+        provenance: 'client',
+        timestamp: formatTimestamp(data.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'activityEvents');
   }
 }
 
@@ -438,6 +579,21 @@ export async function loadAuditLogs(): Promise<AuditLogRecord[]> {
   }
 }
 
+export async function loadPublicSettings(): Promise<PublicSettingsRecord | null> {
+  try {
+    const snap = await getDoc(doc(db, 'publicSettings', 'app'));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      schemaVersion: Number(d.schemaVersion ?? CURRENT_SCHEMA_VERSION),
+      publicEvaluationEnabled: Boolean(d.publicEvaluationEnabled ?? true),
+      requireAuthForInvestigate: Boolean(d.requireAuthForInvestigate ?? false),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function loadSystemConfig(): Promise<SystemConfigRecord | null> {
   try {
     const snap = await getDoc(doc(db, 'systemConfig', 'global'));
@@ -457,7 +613,8 @@ export async function loadSystemConfig(): Promise<SystemConfigRecord | null> {
 
 export async function saveSystemConfig(adminUid: string, config: Omit<SystemConfigRecord, 'updatedBy'>): Promise<void> {
   try {
-    await setDoc(doc(db, 'systemConfig', 'global'), {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'systemConfig', 'global'), {
       schemaVersion: config.schemaVersion,
       publicEvaluationEnabled: config.publicEvaluationEnabled,
       requireAuthForInvestigate: config.requireAuthForInvestigate,
@@ -465,6 +622,12 @@ export async function saveSystemConfig(adminUid: string, config: Omit<SystemConf
       updatedBy: sanitizeFirestoreId(adminUid, 'admin'),
       updatedAt: serverTimestamp(),
     });
+    batch.set(doc(db, 'publicSettings', 'app'), {
+      schemaVersion: config.schemaVersion,
+      publicEvaluationEnabled: config.publicEvaluationEnabled,
+      requireAuthForInvestigate: config.requireAuthForInvestigate,
+    });
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'systemConfig/global');
   }

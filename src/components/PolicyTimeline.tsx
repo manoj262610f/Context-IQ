@@ -1,11 +1,11 @@
-import { InvestigationDetails } from '../engine/types.ts';
+import type { InvestigationDetails } from '../engine/types.ts';
+import { documentTypeLabel } from '../lib/terminology.ts';
 
 interface PolicyTimelineProps {
   details: InvestigationDetails;
 }
 
 export function PolicyTimeline({ details }: PolicyTimelineProps) {
-  // Sort chronologically when dates are present, otherwise preserve submission order
   const timelineDocs = [...details.documentAnalyses]
     .filter(
       (d) =>
@@ -19,100 +19,123 @@ export function PolicyTimeline({ details }: PolicyTimelineProps) {
     .sort((a, b) => {
       const da = a.date ? Date.parse(a.date) : NaN;
       const db = b.date ? Date.parse(b.date) : NaN;
-      if (!isNaN(da) && !isNaN(db)) return da - db;
-      if (!isNaN(da)) return -1;
-      if (!isNaN(db)) return 1;
-      return 0;
+      if (!isNaN(da) && !isNaN(db) && da !== db) return da - db;
+      if (!isNaN(da) && isNaN(db)) return -1;
+      if (isNaN(da) && !isNaN(db)) return 1;
+      // Tie-break deterministically by authority tier, active/final precedence, then ID
+      const authRank = (tier: string) => (tier === 'official' ? 0 : 1);
+      if (authRank(a.authorityTier) !== authRank(b.authorityTier)) {
+        return authRank(a.authorityTier) - authRank(b.authorityTier);
+      }
+      const statusRank = (d: typeof a) =>
+        d.effectiveStatus === 'active'
+          ? 0
+          : d.effectiveStatus === 'superseded' || d.isSuperseded
+          ? 1
+          : d.effectiveStatus === 'draft'
+          ? 2
+          : 3;
+      if (statusRank(a) !== statusRank(b)) return statusRank(a) - statusRank(b);
+      return a.id.localeCompare(b.id);
     });
 
-  const controllingPolicies = timelineDocs.filter(
-    (d) =>
-      d.extractedRequirements.length > 0 &&
-      d.authorityTier === 'official' &&
-      d.effectiveStatus === 'active'
+  const controllingIdSet = new Set(
+    details.controllingPolicyIds ??
+      details.documentAnalyses
+        .filter((d) => d.extractedRequirements.length > 0 && d.authorityTier === 'official' && d.effectiveStatus === 'active')
+        .map((d) => d.id)
   );
+  const controllingPolicies = timelineDocs.filter((d) => controllingIdSet.has(d.id));
 
   return (
-    <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-5 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">Policy Authority Timeline</h2>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-            Chronological & authority progression. Authority is determined by official final status and explicit supersession links, never by recency alone.
+    <section className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-line pb-4">
+        <div className="space-y-1">
+          <h2 className="font-display text-xl font-medium text-ink">
+            Document Authority Timeline
+          </h2>
+          <p className="text-sm text-ink-muted max-w-2xl">
+            Authority is determined by official final status, relevance to this case, effective dates, and replacement links — never by recency alone.
           </p>
         </div>
-        <div className="text-xs font-mono text-cyan-700 dark:text-cyan-300">
-          Controlling Policy:{' '}
-          {controllingPolicies.length > 0 ? controllingPolicies.map((p) => p.id).join(', ') : 'None Active'}
+        <div className="text-xs text-ink-muted shrink-0">
+          Governing policy:{' '}
+          <span className="font-mono font-medium text-accent">
+            {controllingPolicies.length > 0 ? controllingPolicies.map((p) => p.id).join(', ') : 'None active'}
+          </span>
         </div>
       </div>
 
       {timelineDocs.length === 0 ? (
-        <p className="text-xs text-slate-500">No policy or correction lineage events found in this investigation.</p>
+        <p className="text-sm text-ink-muted py-4">
+          No policy or correction timeline events were found in this case.
+        </p>
       ) : (
-        <div className="relative space-y-3 pl-5 border-l border-slate-200 dark:border-slate-800">
+        <ol className="divide-y divide-line border-b border-line">
           {timelineDocs.map((doc, idx) => {
-            const isControlling = controllingPolicies.some((p) => p.id === doc.id);
+            const isControlling = controllingIdSet.has(doc.id);
+            const isOutOfScope = doc.effectiveStatus === 'excluded_unrelated';
             const statusColor = isControlling
-              ? 'text-emerald-700 dark:text-emerald-400'
+              ? 'text-[#1b4332] dark:text-[#6ab592] font-semibold'
               : doc.effectiveStatus === 'draft'
-              ? 'text-amber-700 dark:text-amber-400'
-              : doc.effectiveStatus === 'superseded'
-              ? 'text-slate-500 dark:text-slate-400'
-              : 'text-cyan-700 dark:text-cyan-300';
+              ? 'text-[#8a5a12] dark:text-[#e0ae5e] font-medium'
+              : doc.effectiveStatus === 'superseded' || isOutOfScope
+              ? 'text-ink-muted'
+              : 'text-ink font-medium';
+
+            const statusLabel = isControlling
+              ? 'Governing policy'
+              : isOutOfScope
+              ? `Not relevant to this case${doc.driveScope ? ` (${doc.driveScope})` : ''}`
+              : doc.effectiveStatus === 'superseded' || doc.isSuperseded
+              ? 'Replaced by a newer authoritative document'
+              : doc.effectiveStatus === 'draft'
+              ? 'Draft — not final'
+              : `${doc.authorityTier} ${doc.status}`;
+
+            const reasonMentionsSupersession = /supersed|replac/i.test(doc.reason);
 
             return (
-              <div
+              <li
                 key={doc.id}
-                className="relative rounded-lg border border-slate-200 dark:border-slate-800/80 bg-slate-50 dark:bg-[#060B16] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="py-4 flex flex-col sm:flex-row sm:items-baseline justify-between gap-3"
               >
-                <span
-                  aria-hidden="true"
-                  className={`absolute -left-[25px] top-4 h-2.5 w-2.5 rounded-full border border-white dark:border-[#060B16] ${
-                    isControlling
-                      ? 'bg-emerald-500 dark:bg-emerald-400'
-                      : doc.effectiveStatus === 'draft'
-                      ? 'bg-amber-500 dark:bg-amber-400'
-                      : doc.effectiveStatus === 'superseded'
-                      ? 'bg-slate-400 dark:bg-slate-600'
-                      : 'bg-cyan-600 dark:bg-cyan-400'
-                  }`}
-                />
-
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-mono font-semibold text-cyan-700 dark:text-cyan-300">{doc.id}</span>
-                    <span className="text-slate-400 dark:text-slate-500">·</span>
-                    <span className="text-slate-900 dark:text-slate-200 font-medium">{doc.type.replace(/_/g, ' ')}</span>
-                    <span className="text-slate-400 dark:text-slate-500">·</span>
-                    <span className={statusColor}>
-                      {isControlling ? 'Controlling Final Policy' : `${doc.authorityTier} ${doc.status}`}
-                    </span>
-                    <span className="text-slate-400 dark:text-slate-500">·</span>
-                    <span className="font-mono text-slate-600 dark:text-slate-400">
-                      {doc.date ? `Date: ${doc.date}` : `Sequence #${idx + 1}`}
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs">
+                    <span className="font-mono font-semibold text-ink">{doc.id}</span>
+                    <span className="text-ink-muted" aria-hidden="true">·</span>
+                    <span className="text-ink font-medium">{documentTypeLabel(doc.type)}</span>
+                    <span className="text-ink-muted" aria-hidden="true">·</span>
+                    <span className={statusColor}>{statusLabel}</span>
+                    <span className="text-ink-muted" aria-hidden="true">·</span>
+                    <span className="text-ink-muted tabular-nums font-mono">
+                      {doc.date
+                        ? doc.date
+                        : doc.effectiveFrom
+                        ? `from ${doc.effectiveFrom}`
+                        : `step ${idx + 1}`}
                     </span>
                   </div>
-                  <div className="text-xs text-slate-600 dark:text-slate-400">
-                    {doc.supersedes.length > 0 && `Supersedes ${doc.supersedes.join(', ')}. `}
-                    {doc.supersededBy.length > 0 && `Superseded by ${doc.supersededBy.join(', ')}. `}
+                  <p className="text-sm text-ink-muted leading-relaxed">
+                    {doc.supersedes.length > 0 && !reasonMentionsSupersession && `Replaces ${doc.supersedes.join(', ')}. `}
+                    {doc.supersededBy.length > 0 && !reasonMentionsSupersession && `Replaced by ${doc.supersededBy.join(', ')}. `}
                     {doc.reason}
-                  </div>
+                  </p>
                 </div>
 
-                <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                <div className="text-xs text-ink-muted shrink-0 whitespace-nowrap">
                   {doc.extractedRequirements.length > 0
-                    ? `${doc.extractedRequirements.length} rule(s)`
+                    ? `${doc.extractedRequirements.length} criterion${doc.extractedRequirements.length === 1 ? '' : 'a'}`
                     : doc.corrects.length > 0
-                    ? `Correction`
+                    ? 'Correction'
                     : doc.extractedExceptions.length > 0
-                    ? `Waiver/Exception`
-                    : `Record`}
+                    ? 'Approved exception'
+                    : 'Record'}
                 </div>
-              </div>
+              </li>
             );
           })}
-        </div>
+        </ol>
       )}
     </section>
   );

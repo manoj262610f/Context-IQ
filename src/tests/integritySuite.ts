@@ -261,6 +261,34 @@ export function runIntegrityAuditSuite(): IntegrityAuditReport {
     executionTimeMs: Number((performance.now() - xssT0).toFixed(2)),
   });
 
+  const textPayloadT0 = performance.now();
+  const textPayloadVal = validateContextWarRequest({
+    case_id: 'CW-TEXT-01',
+    question: 'Does Asha qualify for the Nexa placement drive?',
+    documents: [
+      { id: 'D1', text: 'Final official policy: CGPA at least 7.0 and zero active backlogs.' },
+      { id: 'D2', text: 'Draft policy: CGPA at least 7.5.' },
+      { id: 'D3', text: 'Official transcript: Asha CGPA 7.2.' },
+      { id: 'D4', text: 'Unofficial message: CGPA 8.0 required.' },
+      { id: 'D5', text: 'Official exam cell record: zero active backlogs.' },
+    ],
+  });
+  const textPayloadOut = textPayloadVal.valid && textPayloadVal.sanitized
+    ? runContextWarDecisionOnly(textPayloadVal.sanitized)
+    : null;
+  record({
+    id: 'INT-VAL-03',
+    category: 'input_hardening',
+    title: 'Simplified { id, text } API payloads infer policy, draft, and unofficial status accurately',
+    passed:
+      Boolean(textPayloadOut) &&
+      textPayloadOut?.decision === 'eligible' &&
+      sameIdSet(textPayloadOut?.evidence ?? [], ['D1', 'D3', 'D5']),
+    expected: 'eligible [D1, D3, D5]',
+    actual: textPayloadOut ? `${textPayloadOut.decision} [${textPayloadOut.evidence.join(', ')}]` : `rejected: ${textPayloadVal.error}`,
+    executionTimeMs: Number((performance.now() - textPayloadT0).toFixed(2)),
+  });
+
   const boundaryResults = results.filter((r) => r.category === 'boundary_date');
   const boundaryDateAccuracy =
     boundaryResults.length > 0

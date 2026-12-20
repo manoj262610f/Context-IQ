@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { CheckCircle2, ChevronRight, Play, ShieldCheck } from 'lucide-react';
-import { ContextWarRequest, InvestigationDetails } from '../engine/types.ts';
+import type { ContextWarRequest, InvestigationDetails } from '../engine/types.ts';
 import { apiUrl } from '../lib/api.ts';
-import { AdversarialTestResult } from '../tests/adversarialSuite.ts';
+import { verdictLabel, verdictToneClass } from '../lib/terminology.ts';
+import type { AdversarialTestResult } from '../tests/adversarialSuite.ts';
+import { DecisionBriefView } from './DecisionBriefView.tsx';
 import { EvidenceDnaGraph } from './EvidenceDnaGraph.tsx';
 import { PolicyTimeline } from './PolicyTimeline.tsx';
+import type { PageId } from './Sidebar.tsx';
 
 // Realistic 30-document stress case for Judge Demo Mode
 export const THIRTY_DOC_JUDGE_CASE: ContextWarRequest = {
@@ -45,24 +48,36 @@ export const THIRTY_DOC_JUDGE_CASE: ContextWarRequest = {
 };
 
 interface JudgeDemoViewProps {
+  activeRequest?: ContextWarRequest | null;
+  activeDetails?: InvestigationDetails | null;
   onInvestigated?: () => Promise<void>;
+  onInvestigationComplete?: (request: ContextWarRequest, details: InvestigationDetails) => Promise<void> | void;
+  onNavigate?: (page: PageId) => void;
 }
 
 const STEPS = [
   '1. Problem Brief',
-  '2. 30-Doc Case',
+  '2. 30 Documents',
   '3. Authority Timeline',
-  '4. Evidence DNA',
-  '5. Minimal Evidence',
-  '6. Counterfactual',
-  '7. Adversarial Suite',
-  '8. API JSON Output',
+  '4. Evidence Analysis',
+  '5. Essential Evidence',
+  '6. What-if Analysis',
+  '7. Conflict & Reliability',
+  '8. Decision Brief',
+  '9. API Output',
 ];
 
-export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
+export function JudgeDemoView({
+  activeDetails,
+  onInvestigated,
+  onInvestigationComplete,
+  onNavigate,
+}: JudgeDemoViewProps) {
   const [step, setStep] = useState(0);
-  const [details, setDetails] = useState<InvestigationDetails | null>(null);
-  const [apiJson, setApiJson] = useState<{ decision: string; evidence: string[] } | null>(null);
+  const [details, setDetails] = useState<InvestigationDetails | null>(() =>
+    activeDetails?.caseId === THIRTY_DOC_JUDGE_CASE.case_id ? activeDetails : null
+  );
+  const [apiJson, setApiJson] = useState<{ case_id?: string; decision: string; evidence: string[] } | null>(null);
   const [cfResult, setCfResult] = useState<{
     originalDecision: string;
     modifiedDecision: string;
@@ -101,6 +116,7 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
       }
       setDetails(invData.details);
       setApiJson(apiData);
+      if (onInvestigationComplete) await onInvestigationComplete(THIRTY_DOC_JUDGE_CASE, invData.details);
       if (onInvestigated) await onInvestigated();
       setStep(2);
     } catch (err) {
@@ -135,6 +151,8 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
         modifiedEvidence: data.modified.evidence,
         explanation: data.explanation,
       });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Network error running what-if check.');
     } finally {
       setBusy(false);
     }
@@ -146,254 +164,364 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
     try {
       const res = await fetch(apiUrl('/api/tests/adversarial/run'), { method: 'POST' });
       const data = await res.json();
+      if (!res.ok) {
+        setError(data?.error || 'Could not run reliability checks.');
+        return;
+      }
       setAdvResults(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Network error running reliability checks.');
     } finally {
       setBusy(false);
     }
   };
 
+  const displayedApiJson =
+    apiJson ??
+    (details
+      ? {
+          case_id: details.caseId,
+          decision: details.decision,
+          evidence: details.evidence,
+        }
+      : null);
+
   return (
-    <div className="space-y-6">
-      {/* Opening Identity Hero */}
-      <section className="rounded-xl border border-cyan-500/30 bg-gradient-to-br from-sky-50 via-white to-slate-50 dark:from-[#0D1A35] dark:via-[#0B1222] dark:to-[#070D19] p-7">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-          <div className="space-y-2">
-            <div className="font-mono text-xs font-semibold tracking-wider text-cyan-700 dark:text-cyan-400">
-              CONTEXT IQ
-            </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+    <div className="space-y-8">
+      {/* Editorial Opening Masthead */}
+      <header className="border-b border-line pb-6 space-y-6">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="space-y-2 max-w-2xl">
+            <p className="text-xs font-medium uppercase tracking-[0.14em] text-accent">
+              CONTEXT IQ · Judge walkthrough
+            </p>
+            <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink leading-tight">
               Evidence Intelligence for High-Stakes Decisions
             </h1>
-            <p className="font-mono text-sm font-medium text-cyan-700 dark:text-cyan-300">
-              VERIFY. REASON. PROVE.
+            <p className="text-xs font-medium tracking-[0.12em] uppercase text-ink-muted">
+              Verify. Reason. Prove.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="shrink-0">
             <button
               type="button"
               onClick={() => void runThirtyDocCase()}
               disabled={busy}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+              className="btn-primary whitespace-nowrap disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" />
-              {busy ? 'Executing...' : details ? 'Re-Run 30-Doc Case' : 'Execute 30-Doc Live Case'}
+              {busy ? 'Executing…' : details ? 'Re-run 30-doc case' : 'Execute 30-doc live case'}
             </button>
           </div>
         </div>
 
-        {/* 8-Step Journey Bar */}
-        <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5">
-          {STEPS.map((label, idx) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => setStep(idx)}
-              className={`rounded-lg px-2.5 py-2 text-left text-[11px] font-medium transition-colors ${
-                step === idx
-                  ? 'bg-cyan-500/15 dark:bg-cyan-500/20 text-cyan-800 dark:text-cyan-200 border border-cyan-500/40 dark:border-cyan-400/50'
-                  : 'bg-white/80 dark:bg-[#060B16]/70 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </section>
+        {/* Minimal Horizontal Stepper */}
+        <nav
+          aria-label="Walkthrough steps"
+          className="flex items-center gap-1 overflow-x-auto pb-1 -mb-1"
+        >
+          {STEPS.map((label, idx) => {
+            const active = step === idx;
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setStep(idx)}
+                className={`px-3 py-1.5 text-xs whitespace-nowrap transition-colors border-b-2 ${
+                  active
+                    ? 'border-accent font-medium text-ink'
+                    : 'border-transparent text-ink-muted hover:text-ink'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
 
       {error && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-50 dark:bg-rose-950/30 p-4 text-xs text-rose-700 dark:text-rose-300">
+        <p className="border-b border-[#8c2323]/30 dark:border-[#e07a7a]/30 pb-3 text-xs text-[#8c2323] dark:text-[#e07a7a]">
           {error}
-        </div>
+        </p>
       )}
 
-      {/* Step Content */}
+      {/* Step 0: Problem Brief */}
       {step === 0 && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-6 space-y-4">
-          <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">1. The Placement Eligibility Verification Problem</h2>
-          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed max-w-3xl">
-            Campus placement offices receive conflicting circulars, unapproved drafts, official revaluations, informal chat claims, and unrelated student transcripts—up to 30 documents per case. Returning the right verdict is only 40% of the score; returning the exact minimal sufficient evidence set (at most 5 IDs) determines the remaining 60%.
-          </p>
+        <section className="space-y-6 max-w-4xl">
+          <div className="space-y-2">
+            <h2 className="font-display text-2xl font-medium text-ink">
+              1. Problem Brief — Maya &amp; the Apex Placement Drive
+            </h2>
+            <p className="text-sm text-ink-muted leading-relaxed editorial-prose">
+              This walkthrough evaluates a realistic 30-document dossier containing an unapproved draft, a superseded policy, an official revaluation correction, an unofficial rumor embedding an instruction override, unrelated company policies, and routine campus notices. Demo runs stay isolated from saved investigation history.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-8 border-t border-b border-line py-6 md:grid-cols-2 text-xs">
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-medium uppercase tracking-[0.1em] text-ink-muted">
+                Key policy &amp; record relationships
+              </h3>
+              <ul className="space-y-1.5 text-ink">
+                <li><span className="font-mono font-medium text-accent">D3</span> — Governing final Apex policy</li>
+                <li><span className="font-mono font-medium text-[#8a5a12] dark:text-[#e0ae5e]">D1</span> — Official draft superseded by D3</li>
+                <li><span className="font-mono font-medium text-[#8a5a12] dark:text-[#e0ae5e]">D2</span> — Prior Apex policy superseded by D3</li>
+                <li><span className="font-mono font-medium text-[#8a5a12] dark:text-[#e0ae5e]">D4</span> — Earlier student record superseded by D5</li>
+                <li><span className="font-mono font-medium text-[#1b4332] dark:text-[#6ab592]">D5, D6, D7</span> — Official correction &amp; student records</li>
+                <li><span className="font-mono font-medium text-[#8c2323] dark:text-[#e07a7a]">D8</span> — Unofficial rumor with override attempt (ignored)</li>
+                <li><span className="font-mono font-medium text-ink-muted">D9, D10</span> — Out-of-scope drives (Globex, Orion)</li>
+              </ul>
+            </div>
+
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-medium uppercase tracking-[0.1em] text-ink-muted">
+                How eligibility is determined
+              </h3>
+              <p className="text-ink-muted leading-relaxed">
+                The timeline resolves which policy governs the Apex drive. The verdict is then computed deterministically by comparing each governing requirement against Maya&apos;s verified records and official revaluation correction — ignoring drafts, rumors, and unrelated documents.
+              </p>
+            </div>
+          </div>
+
           <div className="flex justify-end">
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-500"
+              className="btn-primary"
             >
-              Inspect 30-Document Case
+              Inspect 30 documents
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
         </section>
       )}
 
+      {/* Step 1: 30 Documents */}
       {step === 1 && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">2. 30-Document Live Payload ({THIRTY_DOC_JUDGE_CASE.case_id})</h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                Contains drafts, superseded policy, official revaluation, prompt injection rumor, and 22 unrelated campus records.
+              <h2 className="font-display text-2xl font-medium text-ink">
+                2. 30-Document Live Payload <span className="font-mono text-sm text-accent font-normal">({THIRTY_DOC_JUDGE_CASE.case_id})</span>
+              </h2>
+              <p className="text-xs text-ink-muted mt-1">
+                Drafts, superseded policy, official revaluation, prompt-injection rumor, and 22 unrelated campus records.
               </p>
             </div>
             <button
               type="button"
               onClick={() => void runThirtyDocCase()}
               disabled={busy}
-              className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
+              className="btn-primary whitespace-nowrap disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" />
-              {busy ? 'Evaluating...' : 'Submit 30 Docs to Engine'}
+              {busy ? 'Evaluating…' : 'Submit 30 docs to engine'}
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-96 overflow-y-auto pr-1">
+          <div className="max-h-[460px] overflow-y-auto border-t border-b border-line divide-y divide-line pr-2">
             {THIRTY_DOC_JUDGE_CASE.documents.map((d) => (
-              <div key={d.id} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3 text-xs space-y-1">
-                <div className="flex items-center justify-between font-mono">
-                  <span className="text-cyan-700 dark:text-cyan-300 font-semibold">{d.id}</span>
-                  <span className="text-slate-500">{d.type} · {d.authority}{d.status ? ` · ${d.status}` : ''}</span>
+              <div key={d.id} className="py-3 grid grid-cols-1 gap-1 sm:grid-cols-12 sm:gap-4 text-xs">
+                <div className="sm:col-span-3 flex items-baseline gap-2 font-mono">
+                  <span className="font-medium text-accent">{d.id}</span>
+                  <span className="text-[11px] text-ink-muted truncate">
+                    {d.type} · {d.authority}{d.status ? ` · ${d.status}` : ''}
+                  </span>
                 </div>
-                <p className="text-slate-700 dark:text-slate-300">{d.content}</p>
+                <p className="sm:col-span-9 text-ink leading-relaxed">{d.content}</p>
               </div>
             ))}
           </div>
         </section>
       )}
 
+      {/* Step 2: Authority Timeline */}
       {step === 2 && (
-        <div className="space-y-4">
+        <div className="space-y-6">
           {details ? (
-            <PolicyTimeline details={details} />
+            <>
+              <PolicyTimeline key={details.caseId} details={details} />
+              {onNavigate && (
+                <div className="flex flex-wrap justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('documents')}
+                    className="btn-secondary"
+                  >
+                    Open in Document Intelligence
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('evidence')}
+                    className="btn-primary"
+                  >
+                    Open in Evidence Analysis
+                  </button>
+                </div>
+              )}
+            </>
           ) : (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1222] p-6 text-xs text-slate-600 dark:text-slate-400">
-              Click &ldquo;Execute 30-Doc Live Case&rdquo; above to compute the live Policy Authority Timeline.
-            </div>
+            <p className="text-sm text-ink-muted py-8 border-t border-b border-line">
+              Select &ldquo;Execute 30-doc live case&rdquo; above to compute the Policy Authority Timeline.
+            </p>
           )}
         </div>
       )}
 
+      {/* Step 3: Evidence DNA Graph */}
       {step === 3 && (
-        <div className="space-y-4">
+        <div>
           {details ? (
-            <EvidenceDnaGraph details={details} />
+            <EvidenceDnaGraph key={details.caseId} details={details} />
           ) : (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1222] p-6 text-xs text-slate-600 dark:text-slate-400">
-              Click &ldquo;Execute 30-Doc Live Case&rdquo; above to inspect the Evidence DNA Graph.
-            </div>
+            <p className="text-sm text-ink-muted py-8 border-t border-b border-line">
+              Select &ldquo;Execute 30-doc live case&rdquo; above to inspect the Evidence DNA Graph.
+            </p>
           )}
         </div>
       )}
 
+      {/* Step 4: Essential Evidence */}
       {step === 4 && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-6 space-y-4">
-          <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">5. Minimum Sufficient Evidence Set</h2>
+        <section className="space-y-6">
+          <h2 className="font-display text-2xl font-medium text-ink">5. Essential Supporting Evidence</h2>
           {details ? (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-4">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Verdict</div>
-                  <div className="mt-1 font-mono text-xl font-bold text-emerald-700 dark:text-emerald-400 uppercase">{details.decision}</div>
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 gap-6 border-t border-b border-line py-5 md:grid-cols-4">
+                <div>
+                  <div className="text-xs text-ink-muted">Verified verdict</div>
+                  <div className={`mt-1 font-display text-2xl font-semibold ${verdictToneClass(details.decision)}`}>
+                    {verdictLabel(details.decision)}
+                  </div>
                 </div>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-4">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Minimal Proof Set</div>
-                  <div className="mt-1 font-mono text-xl font-bold text-cyan-700 dark:text-cyan-300">[{details.evidence.join(', ')}]</div>
+                <div>
+                  <div className="text-xs text-ink-muted">Essential supporting documents</div>
+                  <div className="mt-1 font-mono text-2xl font-medium text-accent">
+                    {details.evidence.join(', ')}
+                  </div>
                 </div>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-4">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Compression</div>
-                  <div className="mt-1 font-mono text-xl font-bold text-slate-900 dark:text-white tabular-nums">
-                    {details.evidence.length} / 30 docs ({details.processingTimeMs}ms)
+                <div>
+                  <div className="text-xs text-ink-muted">Evidence budget</div>
+                  <div className="mt-1 font-mono text-2xl font-medium text-ink tabular-nums">
+                    {details.evidence.length} / 5 ({details.documentAnalyses.length} inspected)
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-ink-muted">Replaced / Excluded</div>
+                  <div className="mt-1 font-mono text-2xl font-medium text-ink tabular-nums">
+                    {(details.supersededRecords?.length ?? 0)} / {details.excludedDocuments.length}
                   </div>
                 </div>
               </div>
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16]">
+
+              <div className="divide-y divide-line border-b border-line">
                 {details.evidenceJustifications.map((j) => (
-                  <div key={j.docId} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <span className="font-mono font-semibold text-cyan-700 dark:text-cyan-300">{j.docId} · {j.role}</span>
-                    <span className="text-slate-700 dark:text-slate-300">{j.necessity}</span>
+                  <div key={j.docId} className="py-3.5 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between text-xs">
+                    <span className="font-mono font-medium text-accent shrink-0">
+                      {j.docId} <span className="font-sans text-ink-muted font-normal">· {j.role}</span>
+                    </span>
+                    <span className="text-ink sm:text-right">{j.necessity}</span>
                   </div>
                 ))}
               </div>
             </div>
           ) : (
-            <p className="text-xs text-slate-600 dark:text-slate-400">Run the 30-doc live case first.</p>
+            <p className="text-sm text-ink-muted py-8 border-t border-b border-line">
+              Run the 30-document case above to inspect the essential supporting evidence.
+            </p>
           )}
         </section>
       )}
 
+      {/* Step 5: Counterfactual */}
       {step === 5 && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">6. Counterfactual Reversal Demonstration</h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                Perturb D5 (Maya&apos;s official revaluation CGPA) from 7.6 to 6.8 against Apex minimum 7.0.
+        <section className="space-y-6 max-w-4xl">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-5">
+            <div className="space-y-1">
+              <h2 className="font-display text-2xl font-medium text-ink">6. What-if Analysis</h2>
+              <p className="text-xs text-ink-muted">
+                Test whether changing D5 (Maya&apos;s official revaluation CGPA) from 7.6 to 6.8 reverses the verdict under the 7.0 Apex threshold.
               </p>
             </div>
             <button
               type="button"
               onClick={() => void runDemoCounterfactual()}
               disabled={busy}
-              className="rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
+              className="btn-primary whitespace-nowrap disabled:opacity-50"
             >
-              {busy ? 'Running...' : 'Run Counterfactual Simulation'}
+              {busy ? 'Checking…' : 'Run what-if check'}
             </button>
           </div>
 
           {cfResult && (
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-4 space-y-3 text-xs">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 border-b border-line pb-5">
                 <div>
-                  <div className="text-slate-500 dark:text-slate-400">Original (CGPA 7.6)</div>
-                  <div className="mt-1 font-mono text-base font-semibold text-emerald-700 dark:text-emerald-400 uppercase">
-                    {cfResult.originalDecision} · [{cfResult.originalEvidence.join(', ')}]
+                  <div className="text-xs text-ink-muted">Original (CGPA 7.6)</div>
+                  <div className={`mt-1 font-display text-xl font-semibold ${verdictToneClass(cfResult.originalDecision as 'eligible' | 'ineligible' | 'insufficient_info')}`}>
+                    {verdictLabel(cfResult.originalDecision as 'eligible' | 'ineligible' | 'insufficient_info')}
+                  </div>
+                  <div className="mt-1 font-mono text-xs text-ink-muted">
+                    [{cfResult.originalEvidence.join(', ')}]
                   </div>
                 </div>
                 <div>
-                  <div className="text-slate-500 dark:text-slate-400">Counterfactual (CGPA 6.8)</div>
-                  <div className="mt-1 font-mono text-base font-semibold text-rose-700 dark:text-rose-400 uppercase">
-                    {cfResult.modifiedDecision} · [{cfResult.modifiedEvidence.join(', ')}]
+                  <div className="text-xs text-ink-muted">What-if (CGPA 6.8)</div>
+                  <div className={`mt-1 font-display text-xl font-semibold ${verdictToneClass(cfResult.modifiedDecision as 'eligible' | 'ineligible' | 'insufficient_info')}`}>
+                    {verdictLabel(cfResult.modifiedDecision as 'eligible' | 'ineligible' | 'insufficient_info')}
+                  </div>
+                  <div className="mt-1 font-mono text-xs text-ink-muted">
+                    [{cfResult.modifiedEvidence.join(', ')}]
                   </div>
                 </div>
               </div>
-              <p className="text-slate-700 dark:text-slate-300 pt-2 border-t border-slate-200 dark:border-slate-800">{cfResult.explanation}</p>
+              <p className="text-sm text-ink leading-relaxed editorial-prose">{cfResult.explanation}</p>
             </div>
           )}
         </section>
       )}
 
+      {/* Step 6: Conflict & Reliability */}
       {step === 6 && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">7. Live Adversarial Security Suite</h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                Executes all 10 adversarial attacks (fake manager override, prompt injection, duplicate IDs, false corrections) live on the backend.
+        <section className="space-y-6">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-5">
+            <div className="space-y-1 max-w-2xl">
+              <h2 className="font-display text-2xl font-medium text-ink">7. Conflict &amp; Reliability Testing</h2>
+              <p className="text-xs text-ink-muted">
+                Executes 10 adversarial checks verifying that fake overrides, prompt injections, duplicates, and false corrections cannot alter the verdict.
               </p>
             </div>
             <button
               type="button"
               onClick={() => void runDemoAdversarial()}
               disabled={busy}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+              className="btn-primary whitespace-nowrap disabled:opacity-50"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              {busy ? 'Running...' : 'Run 10 Adversarial Attacks'}
+              {busy ? 'Testing…' : 'Run 10 reliability checks'}
             </button>
           </div>
 
           {advResults && (
             <div className="space-y-3">
-              <div className="font-mono text-xs text-emerald-700 dark:text-emerald-400">
-                Blocked {advResults.summary.blockedAttacks} / {advResults.summary.totalAttacks} attacks ({advResults.summary.defenseRate}% defense rate)
-              </div>
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16]">
+              <p className="text-xs font-medium text-[#1b4332] dark:text-[#6ab592]">
+                Blocked {advResults.summary.blockedAttacks} of {advResults.summary.totalAttacks} misleading scenarios ({advResults.summary.defenseRate}%)
+              </p>
+              <div className="divide-y divide-line border-t border-b border-line">
                 {advResults.results.map((r) => (
-                  <div key={r.id} className="px-4 py-2.5 flex items-center justify-between gap-4 text-xs">
+                  <div key={r.id} className="py-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between text-xs">
                     <div>
-                      <span className="font-mono text-cyan-700 dark:text-cyan-300 font-semibold">{r.id}</span>
-                      <span className="text-slate-700 dark:text-slate-300 ml-2">{r.attackVector}</span>
+                      <span className="font-mono font-medium text-accent">{r.id}</span>
+                      <span className="text-ink ml-2">{r.attackVector}</span>
                     </div>
-                    <span className={r.passed ? 'text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1' : 'text-rose-700 dark:text-rose-400'}>
+                    <span
+                      className={`inline-flex items-center gap-1 shrink-0 font-medium ${
+                        r.passed
+                          ? 'text-[#1b4332] dark:text-[#6ab592]'
+                          : 'text-[#8c2323] dark:text-[#e07a7a]'
+                      }`}
+                    >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       {r.actualOutcome}
                     </span>
@@ -405,15 +533,36 @@ export function JudgeDemoView({ onInvestigated }: JudgeDemoViewProps) {
         </section>
       )}
 
+      {/* Step 7: Decision Brief */}
       {step === 7 && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-6 space-y-4">
-          <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">8. Exact POST /api/context-war JSON Response</h2>
-          {apiJson ? (
-            <pre className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-4 font-mono text-sm text-emerald-700 dark:text-emerald-300 overflow-x-auto">
-              {JSON.stringify(apiJson, null, 2)}
+        <div>
+          {details ? (
+            <DecisionBriefView details={details} embedded />
+          ) : (
+            <p className="text-sm text-ink-muted py-8 border-t border-b border-line">
+              Execute the 30-document case above to view the complete Decision Brief.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Step 8: API JSON */}
+      {step === 8 && (
+        <section className="space-y-4 max-w-3xl">
+          <div className="space-y-1">
+            <h2 className="font-display text-2xl font-medium text-ink">9. API JSON Output</h2>
+            <p className="text-xs text-ink-muted">
+              Structured contract returned by <span className="font-mono">POST /api/context-war</span> for automated integrations.
+            </p>
+          </div>
+          {displayedApiJson ? (
+            <pre className="rounded-md border border-line bg-surface-subtle p-5 font-mono text-xs leading-relaxed text-ink overflow-x-auto">
+              {JSON.stringify(displayedApiJson, null, 2)}
             </pre>
           ) : (
-            <p className="text-xs text-slate-600 dark:text-slate-400">Execute the 30-document case to view the exact live API JSON response.</p>
+            <p className="text-sm text-ink-muted py-8 border-t border-b border-line">
+              Execute the 30-document case above to view the structured JSON output.
+            </p>
           )}
         </section>
       )}

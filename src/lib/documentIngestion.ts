@@ -70,7 +70,7 @@ function jaccardSimilarity(a: string, b: string): number {
   return union === 0 ? 0 : inter / union;
 }
 
-function inferMetadataFromContent(filename: string, text: string): Pick<ContextDocument, 'type' | 'authority' | 'status' | 'date'> {
+export function inferMetadataFromContent(filename: string, text: string): Pick<ContextDocument, 'type' | 'authority' | 'status' | 'date'> {
   const lower = `${filename} ${text}`.toLowerCase();
   let type: ContextDocument['type'] = 'student_record';
   if (/\b(?:exception|waiver|exemption|relaxed\s+to)\b/.test(lower)) {
@@ -446,34 +446,101 @@ export async function ingestUploadedFiles(
           continue;
         }
 
+        let importedFromFile = 0;
+        let skippedInvalid = 0;
         for (const item of rawDocs) {
           if (usedIds.size >= MAX_DOCUMENTS) {
             warnings.push(`Truncated "${file.name}" at ${MAX_DOCUMENTS} total documents.`);
             break;
           }
-          if (!item || typeof item !== 'object') continue;
+          if (!item || typeof item !== 'object') {
+            skippedInvalid++;
+            continue;
+          }
           const obj = item as Record<string, unknown>;
-          if (typeof obj.content !== 'string' || !obj.content.trim()) continue;
+          const rawText =
+            typeof obj.content === 'string'
+              ? obj.content
+              : typeof obj.text === 'string'
+              ? obj.text
+              : '';
+          const trimmedText = rawText.trim();
+          if (!trimmedText) {
+            skippedInvalid++;
+            continue;
+          }
           const desiredId = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : '';
           const id =
             desiredId && !usedIds.has(desiredId)
               ? (usedIds.add(desiredId), desiredId)
               : nextDocId(usedIds, usedIds.size + 1);
+          const inferred = inferMetadataFromContent(file.name, trimmedText);
+          const docType =
+            typeof obj.type === 'string' && obj.type.trim() ? obj.type.trim() : inferred.type;
+          const docAuthority =
+            typeof obj.authority === 'string' && obj.authority.trim()
+              ? obj.authority.trim()
+              : inferred.authority;
+          const docStatus =
+            typeof obj.status === 'string' && obj.status.trim()
+              ? obj.status.trim()
+              : inferred.status;
+          const docDate =
+            typeof obj.date === 'string' && obj.date.trim() ? obj.date.trim() : inferred.date;
+
           await registerDocAndCheckDup(
             {
               id,
-              type: typeof obj.type === 'string' && obj.type.trim() ? obj.type.trim() : 'student_record',
-              authority: typeof obj.authority === 'string' && obj.authority.trim() ? obj.authority.trim() : 'official',
-              ...(typeof obj.status === 'string' && obj.status.trim() ? { status: obj.status.trim() } : {}),
-              ...(typeof obj.date === 'string' && obj.date.trim() ? { date: obj.date.trim() } : {}),
+              type: docType,
+              authority: docAuthority,
+              ...(docStatus ? { status: docStatus } : {}),
+              ...(docDate ? { date: docDate } : {}),
+              ...(typeof obj.source === 'string' && obj.source.trim()
+                ? { source: obj.source.trim() }
+                : {}),
+              ...(typeof obj.title === 'string' && obj.title.trim()
+                ? { title: obj.title.trim() }
+                : {}),
               ...(typeof obj.superseded_doc_id === 'string' && obj.superseded_doc_id.trim()
                 ? { superseded_doc_id: obj.superseded_doc_id.trim() }
                 : {}),
-              content: obj.content.trim().slice(0, MAX_CONTENT_LENGTH),
+              ...(typeof obj.supersedes === 'string' && obj.supersedes.trim()
+                ? { supersedes: obj.supersedes.trim() }
+                : Array.isArray(obj.supersedes)
+                ? { supersedes: obj.supersedes.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) }
+                : {}),
+              ...(typeof obj.corrects === 'string' && obj.corrects.trim()
+                ? { corrects: obj.corrects.trim() }
+                : Array.isArray(obj.corrects)
+                ? { corrects: obj.corrects.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) }
+                : {}),
+              ...(typeof obj.replaces === 'string' && obj.replaces.trim()
+                ? { replaces: obj.replaces.trim() }
+                : Array.isArray(obj.replaces)
+                ? { replaces: obj.replaces.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) }
+                : {}),
+              ...(typeof obj.effective_from === 'string' && obj.effective_from.trim()
+                ? { effective_from: obj.effective_from.trim() }
+                : {}),
+              ...(typeof obj.valid_until === 'string' && obj.valid_until.trim()
+                ? { valid_until: obj.valid_until.trim() }
+                : {}),
+              content: trimmedText.slice(0, MAX_CONTENT_LENGTH),
             },
             file.name,
             'json',
             'json'
+          );
+          importedFromFile++;
+        }
+        if (skippedInvalid > 0) {
+          warnings.push(
+            `Skipped ${skippedInvalid} invalid or empty entr${skippedInvalid === 1 ? 'y' : 'ies'} in "${file.name}".`
+          );
+        }
+        if (importedFromFile === 0) {
+          errors.push(
+            `Rejected "${file.name}": no valid documents with non-empty "content" or "text" were found.`
           );
         }
         continue;

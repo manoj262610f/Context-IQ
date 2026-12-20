@@ -2132,15 +2132,19 @@ function setsEqual(a: string[], b: string[]): boolean {
 function validateApiSchema(
   json: unknown,
   validDocIds: Set<string>,
-  maxEvidence = 5
+  maxEvidence = 5,
+  expectedCaseId?: string
 ): { valid: boolean; reason?: string; decision?: DecisionType; evidence?: string[] } {
   if (!json || typeof json !== 'object' || Array.isArray(json)) {
     return { valid: false, reason: 'Response is not a JSON object' };
   }
   const obj = json as Record<string, unknown>;
   const keys = Object.keys(obj);
-  if (keys.length !== 2 || !keys.includes('decision') || !keys.includes('evidence')) {
+  if (keys.length !== 3 || !keys.includes('case_id') || !keys.includes('decision') || !keys.includes('evidence')) {
     return { valid: false, reason: `Unexpected response keys: [${keys.join(', ')}]` };
+  }
+  if (typeof obj.case_id !== 'string' || (expectedCaseId !== undefined && obj.case_id !== expectedCaseId)) {
+    return { valid: false, reason: `Mismatched case_id: ${String(obj.case_id)} (expected ${String(expectedCaseId)})` };
   }
   if (obj.decision !== 'eligible' && obj.decision !== 'ineligible' && obj.decision !== 'insufficient_info') {
     return { valid: false, reason: `Invalid decision value: ${String(obj.decision)}` };
@@ -2248,7 +2252,8 @@ async function runAudit() {
       continue;
     }
 
-    const schemaCheck = validateApiSchema(res1.json, validIds, tc.maxEvidenceSize ?? 5);
+    const payloadWithId = tc.payload as { case_id?: string };
+    const schemaCheck = validateApiSchema(res1.json, validIds, tc.maxEvidenceSize ?? 5, payloadWithId.case_id);
     if (!schemaCheck.valid || !schemaCheck.decision || !schemaCheck.evidence) {
       invalidResponseCount++;
       decisionEvalCount++;

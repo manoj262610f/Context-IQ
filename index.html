@@ -1,28 +1,37 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Context IQ — Evidence Intelligence & Placement Eligibility Verification</title>
+    <title>Context IQ — Evidence Intelligence for High-Stakes Decisions</title>
     <meta
       name="description"
-      content="Verify placement eligibility, resolve conflicting policies and official corrections, and prove decisions with minimal evidence sets."
+      content="Verify authority, resolve conflicting policies and official corrections, and prove decisions with minimal, verbatim-traced evidence."
     />
-    <meta property="og:title" content="Context IQ — Evidence Intelligence & Placement Eligibility Verification" />
+    <meta property="og:title" content="Context IQ — Evidence Intelligence for High-Stakes Decisions" />
     <meta
       property="og:description"
-      content="Verify placement eligibility, resolve conflicting policies and official corrections, and prove decisions with minimal evidence sets."
+      content="Verify authority, resolve conflicting policies and official corrections, and prove decisions with minimal, verbatim-traced evidence."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=IBM+Plex+Mono:wght@400;500;600&family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem('context-iq-theme') === 'dark') {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#060B16] text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-100">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

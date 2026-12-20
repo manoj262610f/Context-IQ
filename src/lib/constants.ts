@@ -1,0 +1,1 @@
+export const THIRTY_DOC_JUDGE_CASE_ID = 'JUDGE-30-DOC';

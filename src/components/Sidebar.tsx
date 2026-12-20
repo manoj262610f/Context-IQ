@@ -1,129 +1,217 @@
-import {
-  Activity,
-  BookOpen,
-  FileSearch,
-  FlaskConical,
-  LayoutDashboard,
-  PlusCircle,
-  Presentation,
-  Scale,
-  Settings,
-  ShieldCheck,
-  X,
-} from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 
 export type PageId =
   | 'dashboard'
-  | 'judge-demo'
   | 'investigate'
   | 'documents'
   | 'evidence'
+  | 'report'
+  | 'history'
+  | 'account'
+  | 'judge-demo'
+  | 'context-war-lab'
+  | 'demo-library'
   | 'tests'
   | 'adversarial'
   | 'api-docs'
-  | 'settings';
+  | 'admin';
 
-interface SidebarProps {
+export const CASE_PAGES: Array<{ id: PageId; label: string }> = [
+  { id: 'documents', label: 'Documents' },
+  { id: 'evidence', label: 'Evidence Analysis' },
+  { id: 'report', label: 'Decision Brief' },
+];
+
+export const LIBRARY_PAGES: Array<{ id: PageId; label: string }> = [
+  { id: 'demo-library', label: 'Demo Library' },
+  { id: 'context-war-lab', label: 'Context War Lab' },
+  { id: 'judge-demo', label: '30-Doc Walkthrough' },
+  { id: 'tests', label: 'Reliability Testing' },
+  { id: 'adversarial', label: 'Conflict Testing' },
+  { id: 'api-docs', label: 'Developer Reference' },
+];
+
+interface TopNavProps {
   activePage: PageId;
   onSelectPage: (page: PageId) => void;
   mobileOpen: boolean;
+  onToggleMobile: () => void;
   onCloseMobile: () => void;
-  hasActiveInvestigation: boolean;
+  isAdmin: boolean;
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
+  isSignedIn: boolean;
+  userFirstName?: string;
+  signingIn: boolean;
+  onSignIn: () => void;
+  onSignOut: () => void;
 }
-
-const NAV_ITEMS: Array<{ id: PageId; label: string; icon: typeof LayoutDashboard }> = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'judge-demo', label: 'Judge Demo Mode', icon: Presentation },
-  { id: 'investigate', label: 'New Investigation', icon: PlusCircle },
-  { id: 'documents', label: 'Document Intelligence', icon: FileSearch },
-  { id: 'evidence', label: 'Evidence Analysis', icon: Scale },
-  { id: 'tests', label: 'Reliability Arena', icon: FlaskConical },
-  { id: 'adversarial', label: 'Adversarial Lab', icon: ShieldCheck },
-  { id: 'api-docs', label: 'API Documentation', icon: BookOpen },
-  { id: 'settings', label: 'System Settings', icon: Settings },
-];
 
 export function Sidebar({
   activePage,
   onSelectPage,
   mobileOpen,
+  onToggleMobile,
   onCloseMobile,
-  hasActiveInvestigation,
-}: SidebarProps) {
-  const navContent = (
-    <div className="flex h-full flex-col bg-white dark:bg-[#080F1E] border-r border-slate-200 dark:border-slate-800/80">
-      <div className="flex items-center justify-between px-5 py-5 border-b border-slate-200 dark:border-slate-800/80">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-cyan-500 text-white">
-            <Activity className="h-4 w-4 stroke-[2.5]" />
-          </div>
-          <span className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
-            Context IQ
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={onCloseMobile}
-          className="lg:hidden rounded-md p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
-          aria-label="Close navigation"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+  isAdmin,
+  theme,
+  onToggleTheme,
+  isSignedIn,
+  userFirstName,
+  signingIn,
+  onSignIn,
+  onSignOut,
+}: TopNavProps) {
+  const isLibraryActive = LIBRARY_PAGES.some((p) => p.id === activePage);
+  const isWorkspaceActive =
+    activePage === 'dashboard' ||
+    activePage === 'documents' ||
+    activePage === 'evidence' ||
+    activePage === 'report';
 
-      <nav className="flex-1 space-y-1 px-3 py-4 overflow-y-auto" aria-label="Primary Navigation">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const isActive = activePage === item.id;
-          const needsCase = (item.id === 'documents' || item.id === 'evidence') && !hasActiveInvestigation;
+  const navItems: Array<{ id: PageId; label: string; active: boolean }> = [
+    { id: 'dashboard', label: 'Workspace', active: isWorkspaceActive },
+    { id: 'demo-library', label: 'Library', active: isLibraryActive },
+    { id: 'history', label: 'History', active: activePage === 'history' },
+    { id: 'account', label: isSignedIn && userFirstName ? userFirstName : 'Account', active: activePage === 'account' },
+    ...(isAdmin ? [{ id: 'admin' as PageId, label: 'Admin', active: activePage === 'admin' }] : []),
+  ];
 
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-current={isActive ? 'page' : undefined}
-              onClick={() => {
-                onSelectPage(item.id);
-                onCloseMobile();
-              }}
-              className={`w-full flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
-                isActive
-                  ? 'bg-blue-50 dark:bg-blue-600/15 text-blue-700 dark:text-cyan-300 border border-blue-200 dark:border-blue-500/30'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100 border border-transparent'
-              }`}
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-blue-600 dark:text-cyan-400' : 'text-slate-400 dark:text-slate-500'}`} />
-                <span className="truncate">{item.label}</span>
-              </span>
-              {needsCase && (
-                <span className="text-[11px] text-slate-400 dark:text-slate-600 font-normal">Empty</span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
-
-      <div className="px-5 py-4 border-t border-slate-200 dark:border-slate-800/80 text-xs text-slate-500 leading-relaxed">
-        Verify the facts. Resolve the conflicts. Prove the decision.
-      </div>
-    </div>
-  );
+  const handleNav = (page: PageId) => {
+    onSelectPage(page);
+    onCloseMobile();
+  };
 
   return (
     <>
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:block lg:w-64 lg:shrink-0">{navContent}</aside>
+      <header className="no-print sticky top-0 z-30 border-b border-line bg-canvas/95 backdrop-blur-sm">
+        <div className="mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-8 px-5 sm:px-8">
+          {/* Zone 1: Wordmark */}
+          <button
+            type="button"
+            onClick={() => handleNav('dashboard')}
+            className="font-display text-xl font-medium tracking-tight text-ink whitespace-nowrap shrink-0"
+          >
+            Context IQ
+          </button>
 
-      {/* Mobile Drawer */}
+          {/* Zone 2: Clean single-line navigation links */}
+          <nav className="hidden md:flex items-center gap-7" aria-label="Primary navigation">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={item.active ? 'page' : undefined}
+                onClick={() => handleNav(item.id)}
+                className={`relative py-4 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  item.active
+                    ? 'text-ink'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                {item.label}
+                {item.active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-[1.5px] bg-accent"
+                  />
+                )}
+              </button>
+            ))}
+          </nav>
+
+          {/* Zone 3: Primary action */}
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleNav('investigate')}
+              className="btn-primary rounded-md px-4 py-2 text-xs font-medium whitespace-nowrap shrink-0"
+            >
+              New Investigation
+            </button>
+            <button
+              type="button"
+              onClick={onToggleMobile}
+              aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileOpen}
+              className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-md border border-line text-ink hover:bg-surface-subtle transition-colors"
+            >
+              {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile Navigation Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs"
-            onClick={onCloseMobile}
-            aria-hidden="true"
-          />
-          <aside className="relative z-10 w-64 max-w-[80vw] h-full">{navContent}</aside>
+        <div className="no-print md:hidden fixed inset-x-0 top-14 z-40 border-b border-line bg-surface px-5 py-5 space-y-5">
+          <nav className="flex flex-col space-y-1" aria-label="Mobile navigation">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={item.active ? 'page' : undefined}
+                onClick={() => handleNav(item.id)}
+                className={`flex items-center justify-between py-2.5 text-sm font-medium border-b border-line/60 last:border-b-0 text-left ${
+                  item.active ? 'text-accent' : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </nav>
+
+          <div className="space-y-1 pt-2 border-t border-line">
+            <div className="text-[11px] font-medium text-ink-muted pb-1">
+              Demonstration &amp; Verification
+            </div>
+            {LIBRARY_PAGES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleNav(item.id)}
+                className={`block w-full py-1.5 text-left text-xs ${
+                  activePage === item.id ? 'text-accent font-medium' : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between gap-4 pt-3 border-t border-line text-xs">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="text-ink-muted hover:text-ink font-medium"
+            >
+              Switch to {theme === 'dark' ? 'light' : 'dark'} mode
+            </button>
+            {isSignedIn ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onSignOut();
+                  onCloseMobile();
+                }}
+                className="text-ink-muted hover:text-ink font-medium"
+              >
+                Sign out
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={() => {
+                  onSignIn();
+                  onCloseMobile();
+                }}
+                className="text-accent font-medium"
+              >
+                {signingIn ? 'Signing in…' : 'Sign in'}
+              </button>
+            )}
+          </div>
         </div>
       )}
     </>

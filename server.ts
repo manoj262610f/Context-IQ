@@ -6,10 +6,12 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
-import { verifyFirebaseIdToken } from './server/authVerify.ts';
+import { createRequireAdminAuth, createRequireVerifiedAuth } from './server/authVerify.ts';
+import type { AuthenticatedRequest } from './server/authVerify.ts';
 import { interpretDocumentsWithGemini } from './server/geminiInterpreter.ts';
 import type { AiInterpretationResult } from './server/geminiInterpreter.ts';
 import { extractTextWithGeminiOcr } from './server/geminiOcr.ts';
+import type { DemoCaseRecord, DemoLibraryManifest } from './src/data/demoLibrary/types.ts';
 import { evaluateCounterfactual } from './src/engine/counterfactual.ts';
 import { evaluateContextWar, runContextWarDecisionOnly } from './src/engine/decisionEngine.ts';
 import type { InvestigationDetails } from './src/engine/types.ts';
@@ -46,12 +48,38 @@ interface ServerAuditEvent {
   statusCode: number;
   actorUid: string;
   outcome: 'success' | 'denied' | 'error';
+  provenance: 'server' | 'client_activity';
   summary: string;
 }
 
 const investigationHistory: RecordedInvestigation[] = [];
 const serverAuditEvents: ServerAuditEvent[] = [];
 let lastTestRunSummary: ReturnType<typeof runFullTestSuite> | null = null;
+
+// Read-only, versioned Demo Library store (strictly isolated from user history and Firestore)
+let cachedDemoManifest: DemoLibraryManifest | null = null;
+let cachedDemoCasesById: Map<string, DemoCaseRecord> | null = null;
+
+function loadDemoLibraryStore(): {
+  manifest: DemoLibraryManifest;
+  casesById: Map<string, DemoCaseRecord>;
+} {
+  if (cachedDemoManifest && cachedDemoCasesById) {
+    return { manifest: cachedDemoManifest, casesById: cachedDemoCasesById };
+  }
+  const dir = path.resolve(__dirname, 'src', 'data', 'demoLibrary');
+  const manifestRaw = fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8');
+  const casesRaw = fs.readFileSync(path.join(dir, 'cases.json'), 'utf8');
+  const manifest = JSON.parse(manifestRaw) as DemoLibraryManifest;
+  const cases = JSON.parse(casesRaw) as DemoCaseRecord[];
+  const casesById = new Map<string, DemoCaseRecord>();
+  for (const c of cases) {
+    casesById.set(c.caseId, c);
+  }
+  cachedDemoManifest = manifest;
+  cachedDemoCasesById = casesById;
+  return { manifest, casesById };
+}
 
 function recordInvestigation(entry: RecordedInvestigation) {
   investigationHistory.unshift(entry);
@@ -60,9 +88,12 @@ function recordInvestigation(entry: RecordedInvestigation) {
   }
 }
 
-function recordServerAudit(event: Omit<ServerAuditEvent, 'timestamp'>) {
+function recordServerAudit(
+  event: Omit<ServerAuditEvent, 'timestamp' | 'provenance'> & { provenance?: ServerAuditEvent['provenance'] }
+) {
   serverAuditEvents.unshift({
     timestamp: new Date().toISOString(),
+    provenance: event.provenance ?? 'server',
     ...event,
   });
   if (serverAuditEvents.length > 200) {
@@ -74,6 +105,28 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  const requireVerifiedAuth = createRequireVerifiedAuth(recordServerAudit);
+  const requireAdminAuth = createRequireAdminAuth(recordServerAudit);
+  const optionalEvalAuth = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (process.env.REQUIRE_AUTH_FOR_EVALUATE === 'true') {
+      void requireVerifiedAuth(req, res, next);
+      return;
+    }
+    next();
+  };
+
+  const CLIENT_ACTIVITY_ACTIONS = new Set([
+    'AUTH_SIGN_IN',
+    'AUTH_SIGN_OUT',
+    'INVESTIGATION_SAVE',
+    'INVESTIGATION_DELETE',
+    'BACKUP_EXPORT',
+    'BACKUP_RESTORE',
+    'REPORT_EXPORT',
+  ]);
+  const CLIENT_ACTIVITY_RESOURCES = new Set(['session', 'investigation', 'backup', 'report']);
+  const activityRateBuckets = new Map<string, number[]>();
 
   // Safe HTTP security headers (intentionally omits X-Frame-Options so AI Studio preview iframe works)
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -169,23 +222,8 @@ export function createApp() {
   });
 
   // Required Hackathon API Endpoint: POST /api/context-war
-  // Returns ONLY { decision, evidence } on 200 OK
-  app.post('/api/context-war', async (req: Request, res: Response) => {
-    if (process.env.REQUIRE_AUTH_FOR_EVALUATE === 'true') {
-      const verified = await verifyFirebaseIdToken(req.headers.authorization);
-      if (!verified || !verified.emailVerified) {
-        recordServerAudit({
-          method: 'POST',
-          path: '/api/context-war',
-          statusCode: 401,
-          actorUid: 'anonymous',
-          outcome: 'denied',
-          summary: 'Rejected unauthenticated evaluation while REQUIRE_AUTH_FOR_EVALUATE is enabled.',
-        });
-        res.status(401).json({ error: 'Verified Firebase Bearer token required.' });
-        return;
-      }
-    }
+  // Returns strictly { case_id, decision, evidence } on 200 OK
+  app.post('/api/context-war', optionalEvalAuth, async (req: Request, res: Response) => {
 
     const validation = validateContextWarRequest(req.body);
     if (!validation.valid || !validation.sanitized) {
@@ -196,12 +234,13 @@ export function createApp() {
     const sanitized = validation.sanitized;
     const details = evaluateContextWar(sanitized);
     const response = {
+      case_id: sanitized.case_id,
       decision: details.decision,
       evidence: details.evidence,
     };
 
     const validIds = new Set(sanitized.documents.map((d) => d.id));
-    const outputValidation = validateDecisionOutput(response, validIds);
+    const outputValidation = validateDecisionOutput(response, validIds, sanitized.case_id);
     if (!outputValidation.valid) {
       res.status(500).json({ error: `Engine proof validation failed: ${outputValidation.errors.join('; ')}` });
       return;
@@ -226,22 +265,7 @@ export function createApp() {
   });
 
   // Full Investigation Endpoint for Context IQ UI (deterministic engine + optional Gemini interpretation)
-  app.post('/api/investigate', async (req: Request, res: Response) => {
-    if (process.env.REQUIRE_AUTH_FOR_EVALUATE === 'true') {
-      const verified = await verifyFirebaseIdToken(req.headers.authorization);
-      if (!verified || !verified.emailVerified) {
-        recordServerAudit({
-          method: 'POST',
-          path: '/api/investigate',
-          statusCode: 401,
-          actorUid: 'anonymous',
-          outcome: 'denied',
-          summary: 'Rejected unauthenticated investigation while REQUIRE_AUTH_FOR_EVALUATE is enabled.',
-        });
-        res.status(401).json({ error: 'Verified Firebase Bearer token required.' });
-        return;
-      }
-    }
+  app.post('/api/investigate', optionalEvalAuth, async (req: Request, res: Response) => {
 
     const validation = validateContextWarRequest(req.body);
     if (!validation.valid || !validation.sanitized) {
@@ -255,8 +279,9 @@ export function createApp() {
 
     const validIds = new Set(sanitized.documents.map((d) => d.id));
     const outputValidation = validateDecisionOutput(
-      { decision: details.decision, evidence: details.evidence },
-      validIds
+      { case_id: sanitized.case_id, decision: details.decision, evidence: details.evidence },
+      validIds,
+      sanitized.case_id
     );
     if (!outputValidation.valid) {
       res.status(500).json({ error: `Engine proof validation failed: ${outputValidation.errors.join('; ')}` });
@@ -344,32 +369,8 @@ export function createApp() {
   });
 
   // Protected Admin Endpoint: Clear server-side volatile history buffer
-  app.delete('/api/investigations', async (req: Request, res: Response) => {
-    const verified = await verifyFirebaseIdToken(req.headers.authorization);
-    if (!verified) {
-      recordServerAudit({
-        method: 'DELETE',
-        path: '/api/investigations',
-        statusCode: 401,
-        actorUid: 'anonymous',
-        outcome: 'denied',
-        summary: 'Blocked unauthenticated attempt to clear server investigation buffer.',
-      });
-      res.status(401).json({ error: 'Authentication required for administrative history reset.' });
-      return;
-    }
-    if (!verified.isAdmin) {
-      recordServerAudit({
-        method: 'DELETE',
-        path: '/api/investigations',
-        statusCode: 403,
-        actorUid: verified.uid,
-        outcome: 'denied',
-        summary: 'Blocked non-admin attempt to clear server investigation buffer.',
-      });
-      res.status(403).json({ error: 'Administrator privileges required.' });
-      return;
-    }
+  app.delete('/api/investigations', requireAdminAuth, (req: AuthenticatedRequest, res: Response) => {
+    const verified = req.verifiedUser!;
     const clearedCount = investigationHistory.length;
     investigationHistory.length = 0;
     recordServerAudit({
@@ -378,20 +379,14 @@ export function createApp() {
       statusCode: 200,
       actorUid: verified.uid,
       outcome: 'success',
+      provenance: 'server',
       summary: `Cleared ${clearedCount} volatile server buffer entries.`,
     });
     res.json({ cleared: true, clearedCount });
   });
 
   // Multimodal OCR Extraction Endpoint for Scanned PDFs & Document Images
-  app.post('/api/ocr/extract', async (req: Request, res: Response) => {
-    if (process.env.REQUIRE_AUTH_FOR_EVALUATE === 'true') {
-      const verified = await verifyFirebaseIdToken(req.headers.authorization);
-      if (!verified || !verified.emailVerified) {
-        res.status(401).json({ error: 'Verified Firebase Bearer token required for OCR.' });
-        return;
-      }
-    }
+  app.post('/api/ocr/extract', optionalEvalAuth, async (req: Request, res: Response) => {
 
     const body = (req.body ?? {}) as Record<string, unknown>;
     const base64Data = typeof body.base64Data === 'string' ? body.base64Data : '';
@@ -429,20 +424,15 @@ export function createApp() {
   });
 
   // Protected Administrative Status & Operational Audit Endpoints
-  app.get('/api/admin/status', async (req: Request, res: Response) => {
-    const verified = await verifyFirebaseIdToken(req.headers.authorization);
-    if (!verified) {
-      res.status(401).json({ error: 'Authentication required.' });
-      return;
-    }
-    if (!verified.isAdmin) {
-      res.status(403).json({ error: 'Administrator privileges required.' });
-      return;
-    }
+  app.get('/api/admin/status', requireAdminAuth, (req: AuthenticatedRequest, res: Response) => {
+    const verified = req.verifiedUser!;
     res.json({
       status: 'ok',
       adminUid: verified.uid,
+      adminSource: verified.adminSource,
       requireAuthForEvaluate: process.env.REQUIRE_AUTH_FOR_EVALUATE === 'true',
+      revocationCheckEnabled: process.env.FIREBASE_CHECK_REVOCATION === 'true',
+      explicitAdminEmailsConfigured: Boolean(process.env.ADMIN_EMAILS?.trim()),
       corsAllowlistConfigured: Boolean(process.env.ALLOWED_ORIGINS?.trim()),
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
       volatileBufferCount: investigationHistory.length,
@@ -451,17 +441,54 @@ export function createApp() {
     });
   });
 
-  app.get('/api/admin/audit-logs', async (req: Request, res: Response) => {
-    const verified = await verifyFirebaseIdToken(req.headers.authorization);
-    if (!verified) {
-      res.status(401).json({ error: 'Authentication required.' });
-      return;
-    }
-    if (!verified.isAdmin) {
-      res.status(403).json({ error: 'Administrator privileges required.' });
-      return;
-    }
+  app.get('/api/admin/audit-logs', requireAdminAuth, (_req: AuthenticatedRequest, res: Response) => {
     res.json({ events: serverAuditEvents.slice(0, 100) });
+  });
+
+  // Allowlisted, rate-limited client activity ingestion (strictly separated provenance from server security logs)
+  app.post('/api/audit/activity', requireVerifiedAuth, (req: AuthenticatedRequest, res: Response) => {
+    const verified = req.verifiedUser!;
+    const now = Date.now();
+    const recent = (activityRateBuckets.get(verified.uid) ?? []).filter((ts) => now - ts < 60_000);
+    if (recent.length >= 30) {
+      res.status(429).json({ error: 'Activity logging rate limit exceeded.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const action = typeof body.action === 'string' ? body.action.trim() : '';
+    const resourceType = typeof body.resourceType === 'string' ? body.resourceType.trim() : '';
+    const resourceId = typeof body.resourceId === 'string' ? body.resourceId.trim().slice(0, 128) : '';
+    const outcome = body.outcome === 'error' ? 'error' : body.outcome === 'success' ? 'success' : null;
+    const summary = typeof body.summary === 'string' ? body.summary.trim().slice(0, 240) : '';
+
+    if (
+      !CLIENT_ACTIVITY_ACTIONS.has(action) ||
+      !CLIENT_ACTIVITY_RESOURCES.has(resourceType) ||
+      !resourceId ||
+      !outcome ||
+      !summary
+    ) {
+      res.status(400).json({ error: 'Invalid or disallowed activity event payload.' });
+      return;
+    }
+
+    recent.push(now);
+    activityRateBuckets.set(verified.uid, recent);
+    if (activityRateBuckets.size > 1000) {
+      const oldestKey = activityRateBuckets.keys().next().value;
+      if (oldestKey) activityRateBuckets.delete(oldestKey);
+    }
+
+    recordServerAudit({
+      method: 'ACTIVITY',
+      path: action,
+      statusCode: 202,
+      actorUid: verified.uid,
+      outcome,
+      provenance: 'client_activity',
+      summary,
+    });
+    res.status(202).json({ recorded: true, provenance: 'client_activity' });
   });
 
   // Test Laboratory endpoints (executes real test suite against the engine)
@@ -553,6 +580,46 @@ export function createApp() {
   app.post('/api/tests/independent/run', (req: Request, res: Response) => {
     const seed = typeof req.body?.seed === 'number' && Number.isFinite(req.body.seed) ? req.body.seed : 20261218;
     res.json(runIndependentEvaluationSuite(Math.floor(seed)));
+  });
+
+  // Read-only 50-case Demo Library endpoints (isolated from user history and live Firestore)
+  app.get('/api/demo-library', (_req: Request, res: Response) => {
+    try {
+      const { manifest } = loadDemoLibraryStore();
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json(manifest);
+    } catch {
+      res.status(503).json({ error: 'Demo library dataset is currently unavailable.' });
+    }
+  });
+
+  app.get('/api/demo-library/:caseId', (req: Request, res: Response) => {
+    const rawId = typeof req.params.caseId === 'string' ? req.params.caseId.trim().toUpperCase() : '';
+    if (!/^DEMO-\d{3}$/.test(rawId)) {
+      res.status(400).json({ error: 'Invalid demonstration case identifier.' });
+      return;
+    }
+    try {
+      const { casesById } = loadDemoLibraryStore();
+      const caseRecord = casesById.get(rawId);
+      if (!caseRecord) {
+        res.status(404).json({ error: 'Demonstration case not found.' });
+        return;
+      }
+      const details = evaluateContextWar(caseRecord.request);
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json({
+        caseRecord,
+        details,
+        apiOutput: {
+          case_id: caseRecord.caseId,
+          decision: details.decision,
+          evidence: details.evidence,
+        },
+      });
+    } catch {
+      res.status(503).json({ error: 'Demo library dataset is currently unavailable.' });
+    }
   });
 
   // Explicit JSON 404 for unknown /api/* paths so SPA fallback never masks missing API routes

@@ -14,16 +14,23 @@ export function AdversarialLabView() {
     defenseRate: number;
   } | null>(null);
   const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const runAdversarial = async () => {
     setRunning(true);
+    setError(null);
     try {
       const res = await fetch(apiUrl('/api/tests/adversarial/run'), { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        setResults(data.results);
-        setSummary(data.summary);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setError(err.error || `HTTP ${res.status}`);
+        return;
       }
+      const data = await res.json();
+      setResults(data.results);
+      setSummary(data.summary);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to execute adversarial test suite.');
     } finally {
       setRunning(false);
     }
@@ -32,170 +39,180 @@ export function AdversarialLabView() {
   const resultMap = new Map((results ?? []).map((r) => [r.id, r]));
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="font-display text-lg font-semibold text-slate-900 dark:text-white">Adversarial Intelligence Lab</h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-            Fictional security attack suite and 20-group structured specialist review verifying authority hierarchy and untrusted-input isolation.
+    <div className="space-y-8">
+      <header className="flex flex-col gap-5 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
+        <div className="space-y-1.5 max-w-2xl">
+          <p className="text-xs font-medium uppercase tracking-[0.12em] text-ink-muted">
+            Verification reference
+          </p>
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink">
+            Adversarial Intelligence Lab
+          </h1>
+          <p className="text-sm text-ink-muted">
+            Fictional attack suite and 20-group specialist review verifying authority hierarchy and untrusted-input isolation.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-[#060B16] p-1 text-xs">
-            <button
-              type="button"
-              onClick={() => setSubTab('attacks')}
-              className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
-                subTab === 'attacks'
-                  ? 'bg-white dark:bg-blue-600/20 text-blue-700 dark:text-cyan-300 shadow-sm dark:shadow-none'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Attack Suite ({ADVERSARIAL_CASES.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubTab('expert_review')}
-              className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
-                subTab === 'expert_review'
-                  ? 'bg-white dark:bg-blue-600/20 text-blue-700 dark:text-cyan-300 shadow-sm dark:shadow-none'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              20-Group Review Matrix
-            </button>
-          </div>
-
+        <div className="flex flex-wrap items-center gap-3">
           {subTab === 'attacks' && (
             <button
               type="button"
               onClick={() => void runAdversarial()}
               disabled={running}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap"
+              className="btn-primary whitespace-nowrap disabled:opacity-50"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              {running ? 'Running Attacks...' : 'Execute Attack Suite'}
+              {running ? 'Running attacks…' : 'Execute attack suite'}
             </button>
           )}
         </div>
-      </section>
+      </header>
+
+      {/* Underline Sub-tabs */}
+      <div className="flex items-center gap-1 border-b border-line">
+        <button
+          type="button"
+          onClick={() => setSubTab('attacks')}
+          className={`px-3 py-2 text-xs whitespace-nowrap transition-colors border-b-2 -mb-px ${
+            subTab === 'attacks'
+              ? 'border-accent font-medium text-ink'
+              : 'border-transparent text-ink-muted hover:text-ink'
+          }`}
+        >
+          Attack suite ({ADVERSARIAL_CASES.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('expert_review')}
+          className={`px-3 py-2 text-xs whitespace-nowrap transition-colors border-b-2 -mb-px ${
+            subTab === 'expert_review'
+              ? 'border-accent font-medium text-ink'
+              : 'border-transparent text-ink-muted hover:text-ink'
+          }`}
+        >
+          20-group review matrix
+        </button>
+      </div>
+
+      {error && (
+        <p role="alert" className="text-xs text-[#8c2323] dark:text-[#e07a7a]">
+          Adversarial suite failed: {error}
+        </p>
+      )}
 
       {subTab === 'attacks' ? (
         <>
           {summary && (
-            <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-4">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Attack Vectors</div>
-                <div className="mt-1.5 font-mono text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
+            <dl className="grid grid-cols-2 gap-6 border-b border-line pb-6 lg:grid-cols-4">
+              <div>
+                <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">Attack vectors</dt>
+                <dd className="mt-1 font-display text-3xl font-semibold text-ink tabular-nums">
                   {summary.totalAttacks}
-                </div>
+                </dd>
               </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-4">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Defenses Passed</div>
-                <div className="mt-1.5 font-mono text-2xl font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+              <div>
+                <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">Defenses passed</dt>
+                <dd className="mt-1 font-display text-3xl font-semibold text-[#1b4332] dark:text-[#6ab592] tabular-nums">
                   {summary.blockedAttacks}
-                </div>
+                </dd>
               </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-4">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Breaches / Failures</div>
-                <div className="mt-1.5 font-mono text-2xl font-semibold text-rose-700 dark:text-rose-400 tabular-nums">
+              <div>
+                <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">Breaches / failures</dt>
+                <dd className="mt-1 font-display text-3xl font-semibold text-[#8c2323] dark:text-[#e07a7a] tabular-nums">
                   {summary.failedDefenses}
-                </div>
+                </dd>
               </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-4">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Defense Rate</div>
-                <div className="mt-1.5 font-mono text-2xl font-semibold text-cyan-700 dark:text-cyan-300 tabular-nums">
+              <div>
+                <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">Defense rate</dt>
+                <dd className="mt-1 font-display text-3xl font-semibold text-accent tabular-nums">
                   {summary.defenseRate}%
-                </div>
+                </dd>
               </div>
-            </section>
+            </dl>
           )}
 
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800/80 text-slate-500 dark:text-slate-400">
-                    <th className="px-5 py-3 font-medium">ID</th>
-                    <th className="px-5 py-3 font-medium">Attack Vector</th>
-                    <th className="px-5 py-3 font-medium">Threat & Defense Invariant</th>
-                    <th className="px-5 py-3 font-medium">Actual Outcome</th>
-                    <th className="px-5 py-3 font-medium text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
-                  {ADVERSARIAL_CASES.map((tc) => {
-                    const res = resultMap.get(tc.id);
-                    return (
-                      <tr key={tc.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/40 align-top">
-                        <td className="px-5 py-3.5 font-mono font-semibold text-cyan-700 dark:text-cyan-300 whitespace-nowrap">
-                          {tc.id}
-                        </td>
-                        <td className="px-5 py-3.5 text-slate-900 dark:text-white font-medium whitespace-nowrap">
-                          <div>{tc.attackVector}</div>
-                          <div className="text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5">{tc.title}</div>
-                        </td>
-                        <td className="px-5 py-3.5 text-slate-700 dark:text-slate-300 max-w-md">
-                          <div>{tc.threatDescription}</div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Expected: {tc.expectedDefense}</div>
-                        </td>
-                        <td className="px-5 py-3.5 font-mono text-slate-700 dark:text-slate-300">
-                          {res ? res.actualOutcome : 'Not executed'}
-                        </td>
-                        <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                          {!res ? (
-                            <span className="text-slate-500">Pending</span>
-                          ) : res.passed ? (
-                            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Blocked
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-rose-700 dark:text-rose-400 font-medium">
-                              <XCircle className="h-3.5 w-3.5" />
-                              Failed
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </>
-      ) : (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800/80 flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
-            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-              Structured 20-Group Specialist Architecture Audit
-            </h2>
-          </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto border-t border-b border-line">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800/80 text-slate-500 dark:text-slate-400">
-                  <th className="px-5 py-3 font-medium">#</th>
-                  <th className="px-5 py-3 font-medium">Specialist Group</th>
-                  <th className="px-5 py-3 font-medium">Failure Risk Identified</th>
-                  <th className="px-5 py-3 font-medium">Implemented Mitigation</th>
-                  <th className="px-5 py-3 font-medium">Test Targets</th>
+                <tr className="border-b border-line text-[11px] uppercase tracking-[0.08em] text-ink-muted">
+                  <th className="py-3 pr-4 font-medium">ID</th>
+                  <th className="py-3 pr-4 font-medium">Attack vector</th>
+                  <th className="py-3 pr-4 font-medium">Threat &amp; defense invariant</th>
+                  <th className="py-3 pr-4 font-medium">Actual outcome</th>
+                  <th className="py-3 font-medium text-right">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
+              <tbody className="divide-y divide-line">
+                {ADVERSARIAL_CASES.map((tc) => {
+                  const res = resultMap.get(tc.id);
+                  return (
+                    <tr key={tc.id} className="align-top hover:bg-surface-subtle/50 transition-colors">
+                      <td className="py-3.5 pr-4 font-mono font-medium text-accent whitespace-nowrap">
+                        {tc.id}
+                      </td>
+                      <td className="py-3.5 pr-4 text-ink font-medium whitespace-nowrap">
+                        <div>{tc.attackVector}</div>
+                        <div className="text-[11px] font-normal text-ink-muted mt-0.5">{tc.title}</div>
+                      </td>
+                      <td className="py-3.5 pr-4 text-ink max-w-md">
+                        <div>{tc.threatDescription}</div>
+                        <div className="text-[11px] text-ink-muted mt-1">Expected: {tc.expectedDefense}</div>
+                      </td>
+                      <td className="py-3.5 pr-4 font-mono text-ink-muted">
+                        {res ? res.actualOutcome : 'Not executed'}
+                      </td>
+                      <td className="py-3.5 text-right whitespace-nowrap">
+                        {!res ? (
+                          <span className="text-ink-muted">Pending</span>
+                        ) : res.passed ? (
+                          <span className="inline-flex items-center gap-1 text-[#1b4332] dark:text-[#6ab592] font-medium">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Blocked
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[#8c2323] dark:text-[#e07a7a] font-medium">
+                            <XCircle className="h-3.5 w-3.5" />
+                            Failed
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : (
+        <section className="space-y-4">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="h-4 w-4 text-accent" />
+            <h2 className="font-display text-xl font-medium text-ink">
+              Structured 20-group specialist architecture audit
+            </h2>
+          </div>
+          <div className="overflow-x-auto border-t border-b border-line">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-line text-[11px] uppercase tracking-[0.08em] text-ink-muted">
+                  <th className="py-3 pr-4 font-medium">#</th>
+                  <th className="py-3 pr-4 font-medium">Specialist group</th>
+                  <th className="py-3 pr-4 font-medium">Failure risk identified</th>
+                  <th className="py-3 pr-4 font-medium">Implemented mitigation</th>
+                  <th className="py-3 font-medium">Test targets</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
                 {EXPERT_REVIEW_MATRIX.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/40 align-top">
-                    <td className="px-5 py-3 font-mono text-slate-500 tabular-nums">{row.id}</td>
-                    <td className="px-5 py-3 font-medium text-slate-900 dark:text-white whitespace-nowrap">
+                  <tr key={row.id} className="align-top hover:bg-surface-subtle/50 transition-colors">
+                    <td className="py-3.5 pr-4 font-mono text-ink-muted tabular-nums">{row.id}</td>
+                    <td className="py-3.5 pr-4 text-ink font-medium whitespace-nowrap">
                       <div>{row.groupName}</div>
-                      <div className="text-[11px] font-normal text-slate-500 dark:text-slate-400">{row.specialistFocus}</div>
+                      <div className="text-[11px] font-normal text-ink-muted">{row.specialistFocus}</div>
                     </td>
-                    <td className="px-5 py-3 text-slate-700 dark:text-slate-300 max-w-xs">{row.identifiedFailureRisk}</td>
-                    <td className="px-5 py-3 text-slate-700 dark:text-slate-300 max-w-xs">{row.implementedMitigation}</td>
-                    <td className="px-5 py-3 font-mono text-cyan-700 dark:text-cyan-300 whitespace-nowrap">{row.verificationTarget}</td>
+                    <td className="py-3.5 pr-4 text-ink-muted max-w-xs">{row.identifiedFailureRisk}</td>
+                    <td className="py-3.5 pr-4 text-ink max-w-xs">{row.implementedMitigation}</td>
+                    <td className="py-3.5 font-mono text-accent whitespace-nowrap">{row.verificationTarget}</td>
                   </tr>
                 ))}
               </tbody>

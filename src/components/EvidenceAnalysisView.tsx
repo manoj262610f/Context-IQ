@@ -1,7 +1,14 @@
+import { useState } from 'react';
 import { AlertCircle, CheckCircle2, Download, FileText, HelpCircle, Printer, ShieldCheck, XCircle } from 'lucide-react';
 import type { AiInterpretationResult } from '../../server/geminiInterpreter.ts';
 import type { ContextWarRequest, InvestigationDetails } from '../engine/types.ts';
-import { exportDecisionReportJson, exportDecisionReportMarkdown } from '../lib/reportExport.ts';
+import { exportDecisionReportJson, exportDecisionReportMarkdown, type ExportResult } from '../lib/reportExport.ts';
+import {
+  excludedCategoryLabel,
+  requirementStatusLabel,
+  verdictLabel,
+  verdictToneClass,
+} from '../lib/terminology.ts';
 import { CounterfactualPanel } from './CounterfactualPanel.tsx';
 import { EvidenceDnaGraph } from './EvidenceDnaGraph.tsx';
 import type { PageId } from './Sidebar.tsx';
@@ -19,20 +26,35 @@ export function EvidenceAnalysisView({
   aiInterpretation,
   onNavigate,
 }: EvidenceAnalysisViewProps) {
+  const [exportStatus, setExportStatus] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const handleExport = (result: ExportResult, label: string) => {
+    setExportStatus(
+      result.ok
+        ? { tone: 'ok', text: `${label} downloaded${result.filename ? ` (${result.filename})` : ''}.` }
+        : { tone: 'error', text: result.error || `Could not export ${label}.` }
+    );
+  };
   if (!details) {
     return (
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-10 text-center space-y-4">
-        <h1 className="font-display text-lg font-semibold text-slate-900 dark:text-white">Evidence Analysis</h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
-          Execute an investigation to examine the minimal evidence proof set, verbatim cited passages, explainable decision report, and conflict diagnostics.
+      <div className="max-w-xl py-16 space-y-4">
+        <p className="text-xs font-medium uppercase tracking-[0.12em] text-ink-muted">
+          Evidence analysis
         </p>
-        <button
-          type="button"
-          onClick={() => onNavigate('investigate')}
-          className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-500 transition-colors"
-        >
-          Run Investigation
-        </button>
+        <h1 className="font-display text-3xl font-semibold tracking-tight text-ink">
+          No active investigation yet
+        </h1>
+        <p className="text-sm text-ink-muted leading-relaxed">
+          Run an investigation to inspect the minimal supporting evidence, exact cited passages, authority graph, and counterfactual sensitivity.
+        </p>
+        <div className="pt-2">
+          <button
+            type="button"
+            onClick={() => onNavigate('investigate')}
+            className="btn-primary"
+          >
+            Start new investigation
+          </button>
+        </div>
       </div>
     );
   }
@@ -44,125 +66,215 @@ export function EvidenceAnalysisView({
       ? XCircle
       : HelpCircle;
 
-  const decisionColor =
-    details.decision === 'eligible'
-      ? 'text-emerald-700 dark:text-emerald-400'
-      : details.decision === 'ineligible'
-      ? 'text-rose-700 dark:text-rose-400'
-      : 'text-amber-700 dark:text-amber-400';
+  const decisionColor = verdictToneClass(details.decision);
 
-  const supersededDocs = details.excludedDocuments.filter((e) => e.category === 'superseded');
-  const otherExcludedDocs = details.excludedDocuments.filter((e) => e.category !== 'superseded');
+  const analysisById = new Map(details.documentAnalyses.map((a) => [a.id, a]));
+  const supersededRecords = details.supersededRecords
+    ? details.supersededRecords
+    : details.excludedDocuments
+        .filter((e) => {
+          const analysis = analysisById.get(e.docId);
+          return (
+            e.category === 'superseded' ||
+            e.isSuperseded === true ||
+            (e.supersededBy?.length ?? 0) > 0 ||
+            analysis?.effectiveStatus === 'superseded' ||
+            (analysis?.supersededBy.length ?? 0) > 0
+          );
+        })
+        .map((e) => {
+          const analysis = analysisById.get(e.docId);
+          return {
+            docId: e.docId,
+            status: (analysis?.effectiveStatus === 'draft' || e.category === 'draft'
+              ? 'draft'
+              : 'superseded') as 'draft' | 'superseded',
+            supersededBy: e.supersededBy ?? analysis?.supersededBy ?? [],
+            reason: e.reason,
+          };
+        });
+  const supersededIdSet = new Set(supersededRecords.map((s) => s.docId));
+  const otherExcludedDocs = details.excludedDocuments.filter((e) => !supersededIdSet.has(e.docId));
   const citedPassages = details.citedPassages ?? [];
   const report = details.decisionReport;
 
   return (
-    <div className="space-y-6">
-      {/* Final Verdict Card & Export Actions */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-gradient-to-br dark:from-[#0D162B] dark:to-[#0B1222] p-6 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-          <div className="space-y-2">
-            <div className="text-xs font-mono text-cyan-700 dark:text-cyan-400">
-              {details.caseId} · As of {details.asOfDate} · {details.processingTimeMs}ms · {details.proofValidation.candidateSubsetsEvaluated} subset(s) evaluated
+    <div className="space-y-10">
+      {/* Verdict Masthead */}
+      <header className="border-b border-line pb-8 space-y-6">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="space-y-2.5 max-w-2xl">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+              <span className="font-mono font-medium text-accent">{details.caseId}</span>
+              <span aria-hidden="true">·</span>
+              <span>As of {details.asOfDate}</span>
             </div>
             <div className="flex items-center gap-3 flex-wrap">
               <DecisionIcon className={`h-7 w-7 ${decisionColor}`} />
-              <h1 className={`font-display text-2xl font-bold uppercase tracking-tight ${decisionColor}`}>
-                {details.verdictLabel}
+              <h1 className={`font-display text-3xl sm:text-4xl font-semibold tracking-tight ${decisionColor}`}>
+                {verdictLabel(details.decision)}
               </h1>
-              <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                API: {details.decision}
-              </span>
             </div>
-            <p className="text-sm text-slate-700 dark:text-slate-300">{details.question}</p>
+            <p className="text-base text-ink editorial-prose">{details.question}</p>
           </div>
 
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-4 min-w-[260px]">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Selected Minimal Evidence ({details.evidence.length} / 5 max)</div>
-            <div className="mt-2 font-mono text-lg font-semibold text-cyan-700 dark:text-cyan-300">
-              [{details.evidence.join(', ')}]
+          <div className="shrink-0 space-y-1 lg:text-right">
+            <div className="text-xs text-ink-muted">
+              Minimal supporting set ({details.evidence.length} of 5 max)
             </div>
-            <div className="mt-2 text-[11px] text-emerald-700 dark:text-emerald-400">
-              {details.proofValidation.passed ? 'Proof & Citation Validation Passed' : 'Validation Alert'}
+            <div className="font-mono text-2xl font-medium text-ink tracking-tight">
+              {details.evidence.length > 0 ? details.evidence.join(', ') : 'None'}
             </div>
-          </div>
-        </div>
-
-        {/* Export Controls */}
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200 dark:border-slate-800/80">
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            Export auditable evidence report grounded verbatim in submitted records.
-          </span>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => exportDecisionReportJson(details)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export JSON
-            </button>
-            <button
-              type="button"
-              onClick={() => exportDecisionReportMarkdown(details)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
-            >
-              <FileText className="h-3.5 w-3.5" />
-              Export Markdown
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              Print Report
-            </button>
+            <div className={`text-xs ${details.proofValidation.passed ? 'text-[#1b4332] dark:text-[#6ab592]' : 'text-[#8a5a12] dark:text-[#e0ae5e]'}`}>
+              {details.proofValidation.passed
+                ? 'Citations matched to original documents'
+                : 'Review citation details below'}
+            </div>
           </div>
         </div>
-      </section>
 
-      {/* Explainable Decision Report Summary */}
+        <div className="no-print space-y-2.5 pt-4 border-t border-line">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigate('report')}
+              className="btn-secondary whitespace-nowrap"
+            >
+              Open Decision Brief
+            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleExport(exportDecisionReportJson(details), 'JSON report')}
+                className="btn-secondary whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExport(exportDecisionReportMarkdown(details), 'Markdown report')}
+                className="btn-secondary whitespace-nowrap shrink-0"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                Export Markdown
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setExportStatus(null);
+                  window.print();
+                }}
+                className="btn-primary whitespace-nowrap shrink-0"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Print report
+              </button>
+            </div>
+          </div>
+          {exportStatus && (
+            <p
+              role={exportStatus.tone === 'error' ? 'alert' : 'status'}
+              className={`text-xs ${
+                exportStatus.tone === 'ok'
+                  ? 'text-[#1b4332] dark:text-[#6ab592]'
+                  : 'text-[#8c2323] dark:text-[#e07a7a]'
+              }`}
+            >
+              {exportStatus.text}
+            </p>
+          )}
+        </div>
+      </header>
+
+      {/* Proof Budget */}
+      <dl
+        aria-label="Proof budget"
+        className="grid grid-cols-2 gap-6 border-b border-line pb-6 sm:grid-cols-3 lg:grid-cols-5"
+      >
+        <div>
+          <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">Documents analyzed</dt>
+          <dd className="mt-1 font-display text-2xl font-semibold text-ink tabular-nums">
+            {details.documentAnalyses.length} <span className="font-mono text-xs font-normal text-ink-muted">/ 30</span>
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">Citations used</dt>
+          <dd className="mt-1 font-display text-2xl font-semibold text-accent tabular-nums">
+            {details.evidence.length} <span className="font-mono text-xs font-normal text-ink-muted">/ 5</span>
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">Remaining capacity</dt>
+          <dd className="mt-1 font-display text-2xl font-semibold text-[#1b4332] dark:text-[#6ab592] tabular-nums">
+            {Math.max(0, 5 - details.evidence.length)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">Excluded / replaced</dt>
+          <dd className="mt-1 font-display text-2xl font-semibold text-ink tabular-nums">
+            {details.excludedDocuments.length}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">Missing proof items</dt>
+          <dd className={`mt-1 font-display text-2xl font-semibold tabular-nums ${details.missingInformation.length > 0 ? 'text-[#8a5a12] dark:text-[#e0ae5e]' : 'text-ink'}`}>
+            {details.missingInformation.length}
+          </dd>
+        </div>
+      </dl>
+
+      {/* Explanation Summary */}
       {report && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-5 space-y-4">
-          <div>
-            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">Explainable Decision Report</h2>
-            <p className="mt-1.5 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{report.executiveSummary}</p>
+        <section className="space-y-6 border-b border-line pb-10">
+          <div className="max-w-3xl space-y-2">
+            <h2 className="font-display text-2xl font-medium text-ink">Explanation summary</h2>
+            <p className="text-sm text-ink leading-relaxed editorial-prose">
+              {report.executiveSummary}
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-slate-200 dark:border-slate-800/80 text-xs">
-            <div className="space-y-2">
-              <h3 className="font-semibold text-slate-900 dark:text-white">Controlling Documents & Verbatim Passages</h3>
-              {report.controllingDocuments.map((ctrl) => (
-                <div key={ctrl.docId} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-semibold text-cyan-700 dark:text-cyan-300">{ctrl.docId} · {ctrl.role}</span>
-                    <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-                      L{ctrl.lineNumber} ({ctrl.charStart}–{ctrl.charEnd})
-                    </span>
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 pt-2">
+            <div className="lg:col-span-7 space-y-3">
+              <h3 className="text-xs font-medium uppercase tracking-[0.1em] text-ink-muted">
+                Controlling documents &amp; quotes
+              </h3>
+              <div className="divide-y divide-line border-t border-b border-line">
+                {report.controllingDocuments.map((ctrl) => (
+                  <div key={ctrl.docId} className="py-4 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-medium text-accent">
+                        {ctrl.docId} <span className="font-sans text-ink-muted font-normal">· {ctrl.role}</span>
+                      </span>
+                      <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                        Line {ctrl.lineNumber}
+                      </span>
+                    </div>
+                    <p className="text-ink-muted">{ctrl.authorityRationale}</p>
+                    <blockquote className="pt-1 font-display text-sm italic text-ink">
+                      &ldquo;{ctrl.quote}&rdquo;
+                    </blockquote>
                   </div>
-                  <p className="text-slate-600 dark:text-slate-400">{ctrl.authorityRationale}</p>
-                  <blockquote className="mt-1 border-l-2 border-cyan-500 pl-2.5 text-slate-800 dark:text-slate-200 italic">
-                    &ldquo;{ctrl.quote}&rdquo;
-                  </blockquote>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
 
-            <div className="space-y-2">
-              <h3 className="font-semibold text-slate-900 dark:text-white">Deterministic Guardrail & Remaining Uncertainty</h3>
-              <div className="rounded-lg border border-emerald-500/30 bg-emerald-50 dark:bg-emerald-950/20 p-3 flex items-start gap-2.5">
-                <ShieldCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
-                <p className="text-emerald-900 dark:text-emerald-200 leading-relaxed">{report.deterministicGuarantee}</p>
+            <div className="lg:col-span-5 space-y-3">
+              <h3 className="text-xs font-medium uppercase tracking-[0.1em] text-ink-muted">
+                Verification &amp; notes
+              </h3>
+              <div className="rounded-md bg-accent-soft px-4 py-3.5 flex items-start gap-2.5 text-xs">
+                <ShieldCheck className="h-4 w-4 text-accent shrink-0 mt-0.5" />
+                <p className="text-ink leading-relaxed">{report.deterministicGuarantee}</p>
               </div>
               {report.uncertaintyNotes.length === 0 ? (
-                <p className="text-slate-500 dark:text-slate-400 pt-1">
-                  No unresolved contradictions, missing requirements, or injection warnings remain.
+                <p className="text-xs text-ink-muted pt-1 leading-relaxed">
+                  No unresolved conflicts or missing details remain among the controlling records.
                 </p>
               ) : (
-                <ul className="space-y-1.5 pt-1 text-slate-700 dark:text-slate-300">
+                <ul className="divide-y divide-line border-t border-b border-line text-xs text-ink">
                   {report.uncertaintyNotes.map((note, idx) => (
-                    <li key={idx} className="rounded border border-amber-500/20 bg-amber-50/60 dark:bg-amber-950/15 px-3 py-2">
+                    <li key={idx} className="py-2.5 leading-relaxed">
                       {note}
                     </li>
                   ))}
@@ -173,59 +285,55 @@ export function EvidenceAnalysisView({
         </section>
       )}
 
-      {/* AI Interpretation Guardrail Verification (shown only when Gemini ran) */}
+      {/* Optional assisted reading notice */}
       {aiInterpretation && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-5 text-xs space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-              Optional AI Assist Guardrail Check
-            </h2>
-            <span className="font-mono text-emerald-700 dark:text-emerald-400">
-              Deterministic Verdict Locked ({details.decision})
-            </span>
-          </div>
-          <p className="text-slate-600 dark:text-slate-400">
-            Model {aiInterpretation.model} returned status <strong className="text-slate-900 dark:text-slate-200">{aiInterpretation.status}</strong> with {aiInterpretation.items.length} provenance item(s) in {aiInterpretation.processingTimeMs}ms. All items are restricted to submitted document IDs and cannot alter the deterministic verdict or evidence subset.
-          </p>
-        </section>
+        <p className="text-xs text-ink-muted border-b border-line pb-5">
+          Optional reading notes were included alongside this review ({aiInterpretation.items.length} highlighted note{aiInterpretation.items.length === 1 ? '' : 's'}). They did not affect the deterministic verdict or cited evidence.
+        </p>
       )}
 
-      {/* Interactive Evidence DNA Dependency Graph */}
-      <EvidenceDnaGraph details={details} />
+      {/* Authority Relationship Graph */}
+      <EvidenceDnaGraph key={details.caseId} details={details} />
 
-      {/* Counterfactual Engine */}
+      {/* Counterfactual Sensitivity */}
       {baseRequest && (
         <div className="no-print">
-          <CounterfactualPanel baseRequest={baseRequest} targetStudent={details.targetStudent} />
+          <CounterfactualPanel
+            key={baseRequest.case_id}
+            baseRequest={baseRequest}
+            targetStudent={details.targetStudent}
+          />
         </div>
       )}
 
-      {/* Verbatim Cited Passages Table */}
+      {/* Supporting Passages Table */}
       {citedPassages.length > 0 && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800/80">
-            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-              Citation-Level Traceability ({citedPassages.length} verbatim passage{citedPassages.length === 1 ? '' : 's'})
-            </h2>
-          </div>
-          <div className="overflow-x-auto">
+        <section className="space-y-3">
+          <h2 className="font-display text-2xl font-medium text-ink">
+            Exact supporting passages <span className="font-mono text-sm text-ink-muted font-normal tabular-nums">({citedPassages.length})</span>
+          </h2>
+          <div className="overflow-x-auto border-t border-b border-line">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800/80 text-slate-500 dark:text-slate-400">
-                  <th className="px-5 py-3 font-medium">Doc ID</th>
-                  <th className="px-5 py-3 font-medium">Claim / Fact</th>
-                  <th className="px-5 py-3 font-medium">Verbatim Quote</th>
-                  <th className="px-5 py-3 font-medium text-right">Offset</th>
+                <tr className="border-b border-line text-ink-muted">
+                  <th className="py-3 pr-4 font-medium">Document</th>
+                  <th className="py-3 pr-4 font-medium">Supporting fact</th>
+                  <th className="py-3 pr-4 font-medium">Exact quote</th>
+                  <th className="py-3 font-medium text-right">Location</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+              <tbody className="divide-y divide-line">
                 {citedPassages.map((p, idx) => (
                   <tr key={idx}>
-                    <td className="px-5 py-3 font-mono font-semibold text-cyan-700 dark:text-cyan-300 whitespace-nowrap">{p.docId}</td>
-                    <td className="px-5 py-3 text-slate-800 dark:text-slate-200">{p.claim}</td>
-                    <td className="px-5 py-3 text-slate-700 dark:text-slate-300 italic max-w-md">&ldquo;{p.quote}&rdquo;</td>
-                    <td className="px-5 py-3 font-mono text-right text-slate-500 tabular-nums whitespace-nowrap">
-                      L{p.lineNumber} · {p.charStart}–{p.charEnd}
+                    <td className="py-3.5 pr-4 font-mono font-medium text-accent whitespace-nowrap">
+                      {p.docId}
+                    </td>
+                    <td className="py-3.5 pr-4 text-ink">{p.claim}</td>
+                    <td className="py-3.5 pr-4 text-ink-muted italic max-w-md">
+                      &ldquo;{p.quote}&rdquo;
+                    </td>
+                    <td className="py-3.5 text-right font-mono text-ink-muted tabular-nums whitespace-nowrap">
+                      Line {p.lineNumber}
                     </td>
                   </tr>
                 ))}
@@ -237,39 +345,37 @@ export function EvidenceAnalysisView({
 
       {/* Requirement Evaluations */}
       {details.requirementEvaluations.length > 0 && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800/80">
-            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">Policy Requirement Evaluation</h2>
-          </div>
-          <div className="overflow-x-auto">
+        <section className="space-y-3">
+          <h2 className="font-display text-2xl font-medium text-ink">Criteria checked</h2>
+          <div className="overflow-x-auto border-t border-b border-line">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800/80 text-slate-500 dark:text-slate-400">
-                  <th className="px-5 py-3 font-medium">Requirement</th>
-                  <th className="px-5 py-3 font-medium">Policy Threshold</th>
-                  <th className="px-5 py-3 font-medium">Observed</th>
-                  <th className="px-5 py-3 font-medium">Status</th>
-                  <th className="px-5 py-3 font-medium">Explanation</th>
+                <tr className="border-b border-line text-ink-muted">
+                  <th className="py-3 pr-4 font-medium">Criterion</th>
+                  <th className="py-3 pr-4 font-medium">Required</th>
+                  <th className="py-3 pr-4 font-medium">Verified record</th>
+                  <th className="py-3 pr-4 font-medium">Result</th>
+                  <th className="py-3 font-medium">Explanation</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+              <tbody className="divide-y divide-line">
                 {details.requirementEvaluations.map((ev) => (
                   <tr key={ev.key}>
-                    <td className="px-5 py-3 font-medium text-slate-900 dark:text-white">{ev.label}</td>
-                    <td className="px-5 py-3 font-mono text-slate-700 dark:text-slate-300">{ev.requiredDisplay}</td>
-                    <td className="px-5 py-3 font-mono text-slate-800 dark:text-slate-200">{ev.observedDisplay}</td>
+                    <td className="py-3.5 pr-4 font-medium text-ink">{ev.label}</td>
+                    <td className="py-3.5 pr-4 text-ink-muted tabular-nums">{ev.requiredDisplay}</td>
+                    <td className="py-3.5 pr-4 text-ink tabular-nums">{ev.observedDisplay}</td>
                     <td
-                      className={`px-5 py-3 font-medium ${
+                      className={`py-3.5 pr-4 font-medium whitespace-nowrap ${
                         ev.status === 'satisfied'
-                          ? 'text-emerald-700 dark:text-emerald-400'
+                          ? 'text-[#1b4332] dark:text-[#6ab592]'
                           : ev.status === 'violated'
-                          ? 'text-rose-700 dark:text-rose-400'
-                          : 'text-amber-700 dark:text-amber-400'
+                          ? 'text-[#8c2323] dark:text-[#e07a7a]'
+                          : 'text-[#8a5a12] dark:text-[#e0ae5e]'
                       }`}
                     >
-                      {ev.status}
+                      {requirementStatusLabel(ev.status)}
                     </td>
-                    <td className="px-5 py-3 text-slate-600 dark:text-slate-400">{ev.explanation}</td>
+                    <td className="py-3.5 text-ink-muted">{ev.explanation}</td>
                   </tr>
                 ))}
               </tbody>
@@ -280,32 +386,33 @@ export function EvidenceAnalysisView({
 
       {/* Missing Info & Unresolved Conflicts */}
       {(details.missingInformation.length > 0 || details.unresolvedConflicts.length > 0) && (
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section className="grid grid-cols-1 gap-8 border-t border-line pt-8 lg:grid-cols-2">
           {details.missingInformation.length > 0 && (
-            <div className="rounded-xl border border-amber-500/30 bg-white dark:bg-[#0B1222] p-5 space-y-2.5">
-              <h2 className="font-display text-sm font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-2">
+            <div className="space-y-2.5">
+              <h2 className="font-display text-lg font-medium text-[#8a5a12] dark:text-[#e0ae5e] flex items-center gap-2">
                 <AlertCircle className="h-4 w-4" />
-                Missing Information
+                Missing information
               </h2>
-              <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+              <ul className="divide-y divide-line text-xs text-ink">
                 {details.missingInformation.map((msg, i) => (
-                  <li key={i}>{msg}</li>
+                  <li key={i} className="py-2 leading-relaxed">{msg}</li>
                 ))}
               </ul>
             </div>
           )}
 
           {details.unresolvedConflicts.length > 0 && (
-            <div className="rounded-xl border border-rose-500/30 bg-white dark:bg-[#0B1222] p-5 space-y-2.5">
-              <h2 className="font-display text-sm font-semibold text-rose-800 dark:text-rose-300 flex items-center gap-2">
+            <div className="space-y-2.5">
+              <h2 className="font-display text-lg font-medium text-[#8c2323] dark:text-[#e07a7a] flex items-center gap-2">
                 <AlertCircle className="h-4 w-4" />
-                Unresolved Equal-Authority Conflicts
+                Unresolved conflicting records
               </h2>
-              <ul className="space-y-2 text-xs text-slate-700 dark:text-slate-300">
+              <ul className="divide-y divide-line text-xs text-ink">
                 {details.unresolvedConflicts.map((c, i) => (
-                  <li key={i}>
-                    <span className="font-semibold text-slate-900 dark:text-white">{c.subject}: </span>
-                    {c.description} (<span className="font-mono text-cyan-700 dark:text-cyan-300">{c.docIds.join(', ')}</span>)
+                  <li key={i} className="py-2 leading-relaxed">
+                    <span className="font-semibold">{c.subject}: </span>
+                    <span className="text-ink-muted">{c.description}</span>{' '}
+                    (<span className="font-mono text-accent">{c.docIds.join(', ')}</span>)
                   </li>
                 ))}
               </ul>
@@ -314,38 +421,48 @@ export function EvidenceAnalysisView({
         </section>
       )}
 
-      {/* Superseded & Excluded Documents */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-5 space-y-3">
-          <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">Superseded Records ({supersededDocs.length})</h2>
-          {supersededDocs.length === 0 ? (
-            <p className="text-xs text-slate-500">No superseded records in this investigation.</p>
+      {/* Replaced & Excluded Documents */}
+      <section className="grid grid-cols-1 gap-8 border-t border-line pt-8 lg:grid-cols-2">
+        <div className="space-y-3">
+          <h2 className="font-display text-lg font-medium text-ink">
+            Replaced documents <span className="font-mono text-xs text-ink-muted font-normal tabular-nums">({supersededRecords.length})</span>
+          </h2>
+          {supersededRecords.length === 0 ? (
+            <p className="text-xs text-ink-muted">No documents were replaced in this case.</p>
           ) : (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800/60 text-xs">
-              {supersededDocs.map((d) => (
-                <li key={d.docId} className="py-2 flex items-start justify-between gap-4">
-                  <span className="font-mono font-semibold text-amber-700 dark:text-amber-400">{d.docId}</span>
-                  <span className="text-slate-600 dark:text-slate-400 text-right">{d.reason}</span>
+            <ul className="divide-y divide-line border-t border-b border-line text-xs">
+              {supersededRecords.map((d) => (
+                <li key={d.docId} className="py-2.5 flex items-start justify-between gap-4">
+                  <span className="font-mono font-medium text-[#8a5a12] dark:text-[#e0ae5e] shrink-0">
+                    {d.docId}
+                    {d.supersededBy.length > 0 && (
+                      <span className="text-ink-muted font-sans font-normal"> → {d.supersededBy.join(', ')}</span>
+                    )}
+                  </span>
+                  <span className="text-ink-muted text-right">{d.reason}</span>
                 </li>
               ))}
             </ul>
           )}
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-5 space-y-3">
-          <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-            Excluded Records ({otherExcludedDocs.length})
+        <div className="space-y-3">
+          <h2 className="font-display text-lg font-medium text-ink">
+            Excluded documents <span className="font-mono text-xs text-ink-muted font-normal tabular-nums">({otherExcludedDocs.length})</span>
           </h2>
           {otherExcludedDocs.length === 0 ? (
-            <p className="text-xs text-slate-500">No other documents excluded.</p>
+            <p className="text-xs text-ink-muted">No additional documents were excluded.</p>
           ) : (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800/60 text-xs">
+            <ul className="divide-y divide-line border-t border-b border-line text-xs max-h-72 overflow-y-auto print:max-h-none print:overflow-visible pr-1">
               {otherExcludedDocs.map((d) => (
-                <li key={d.docId} className="py-2 flex items-start justify-between gap-4">
-                  <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                    {d.docId} <span className="text-slate-500 font-sans">({d.category})</span>
+                <li key={d.docId} className="py-2.5 flex items-start justify-between gap-4">
+                  <span className="font-mono font-medium text-ink shrink-0">
+                    {d.docId}{' '}
+                    <span className="text-ink-muted font-sans font-normal">
+                      ({excludedCategoryLabel(d.category)})
+                    </span>
                   </span>
-                  <span className="text-slate-600 dark:text-slate-400 text-right">{d.reason}</span>
+                  <span className="text-ink-muted text-right">{d.reason}</span>
                 </li>
               ))}
             </ul>

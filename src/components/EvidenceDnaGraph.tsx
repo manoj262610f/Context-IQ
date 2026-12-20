@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { InvestigationDetails } from '../engine/types.ts';
+import { useEffect, useState } from 'react';
+import type { InvestigationDetails } from '../engine/types.ts';
+import { verdictLabel } from '../lib/terminology.ts';
 
 interface EvidenceDnaGraphProps {
   details: InvestigationDetails;
@@ -32,12 +33,6 @@ interface GraphEdge {
 
 export function EvidenceDnaGraph({ details }: EvidenceDnaGraphProps) {
   const selectedSet = new Set(details.evidence);
-
-  // Build categorized nodes for clean layered SVG layout (max 4 columns)
-  // Col 0: Draft / Superseded / Unofficial sources
-  // Col 1: Final Policies & Exceptions
-  // Col 2: Active Student Records / Corrections / Conflicts
-  // Col 3: Verdict Node
   const colBuckets: Record<number, GraphNode[]> = { 0: [], 1: [], 2: [] };
 
   const nodes: GraphNode[] = details.documentAnalyses.map((doc) => {
@@ -86,22 +81,18 @@ export function EvidenceDnaGraph({ details }: EvidenceDnaGraphProps) {
     return node;
   });
 
-  // Cap visible nodes nicely or expand SVG height dynamically
   const maxRows = Math.max(colBuckets[0].length, colBuckets[1].length, colBuckets[2].length, 1);
   const nodeHeight = 46;
   const rowGap = 14;
-  const svgHeight = Math.max(280, maxRows * (nodeHeight + rowGap) + 48);
-  const colX: Record<number, number> = { 0: 32, 1: 270, 2: 520, 3: 770 };
+  const svgHeight = Math.max(260, maxRows * (nodeHeight + rowGap) + 52);
+  const colX: Record<number, number> = { 0: 28, 1: 268, 2: 518, 3: 768 };
 
   const nodePos = new Map<string, { x: number; y: number }>();
   for (const n of nodes) {
-    const x = colX[n.col];
-    const y = 24 + n.row * (nodeHeight + rowGap);
-    nodePos.set(n.id, { x, y });
+    nodePos.set(n.id, { x: colX[n.col], y: 30 + n.row * (nodeHeight + rowGap) });
   }
-  const verdictPos = { x: colX[3], y: Math.max(40, svgHeight / 2 - 28) };
+  const verdictPos = { x: colX[3], y: Math.max(44, svgHeight / 2 - 30) };
 
-  // Build relationship edges
   const edges: GraphEdge[] = [];
   for (const doc of details.documentAnalyses) {
     for (const targetId of doc.supersedes) {
@@ -146,9 +137,11 @@ export function EvidenceDnaGraph({ details }: EvidenceDnaGraphProps) {
   }
 
   const [selectedNodeId, setSelectedNodeId] = useState<string>(details.evidence[0] ?? nodes[0]?.id ?? '');
+  useEffect(() => {
+    setSelectedNodeId(details.evidence[0] ?? details.documentAnalyses[0]?.id ?? '');
+  }, [details.caseId, details.evidence, details.documentAnalyses]);
   const activeAnalysis = details.documentAnalyses.find((d) => d.id === selectedNodeId);
 
-  // Compute detailed explanation for the inspected document
   const relatedReqs = details.requirementEvaluations.filter(
     (ev) =>
       ev.policyDocIds.includes(selectedNodeId) ||
@@ -164,63 +157,101 @@ export function EvidenceDnaGraph({ details }: EvidenceDnaGraphProps) {
     return others.map((id) => `${id} (${ev.label})`);
   });
 
-  const nodeColorClasses = (n: GraphNode) => {
+  // Theme-adaptive SVG fills via CSS custom properties defined in index.css
+  const nodeStyle = (n: GraphNode) => {
     if (n.selected) {
-      return { fill: '#082F49', stroke: '#22D3EE', text: '#ECFEFF' };
+      return {
+        fill: 'var(--accent-soft)',
+        stroke: 'var(--accent)',
+        text: 'var(--ink)',
+        sub: 'var(--accent)',
+      };
     }
     if (n.category === 'conflicting') {
-      return { fill: '#3B0A17', stroke: '#FB7185', text: '#FFE4E6' };
+      return {
+        fill: 'var(--surface)',
+        stroke: 'var(--verdict-ineligible)',
+        text: 'var(--verdict-ineligible)',
+        sub: 'var(--ink-muted)',
+      };
     }
     if (n.category === 'superseded' || n.category === 'draft_policy') {
-      return { fill: '#1E1B0E', stroke: '#F59E0B', text: '#FEF3C7' };
+      return {
+        fill: 'var(--surface-subtle)',
+        stroke: 'var(--verdict-insufficient)',
+        text: 'var(--ink)',
+        sub: 'var(--verdict-insufficient)',
+      };
     }
-    return { fill: '#0F172A', stroke: '#334155', text: '#94A3B8' };
+    return {
+      fill: 'var(--surface)',
+      stroke: 'var(--line)',
+      text: 'var(--ink-muted)',
+      sub: 'var(--ink-muted)',
+    };
   };
 
+  const verdictStroke =
+    details.decision === 'eligible'
+      ? 'var(--verdict-eligible)'
+      : details.decision === 'ineligible'
+      ? 'var(--verdict-ineligible)'
+      : 'var(--verdict-insufficient)';
+
   return (
-    <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-5 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Evidence DNA Dependency Graph</h2>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-            Interactive provenance graph linking policies, corrections, conflicts, and excluded noise to the final proof set. Click any node to inspect its necessity.
+    <section className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-line pb-4">
+        <div className="space-y-1">
+          <h2 className="font-display text-xl font-medium text-ink">
+            Document authority relationships
+          </h2>
+          <p className="text-sm text-ink-muted max-w-2xl">
+            How governing policies, corrections, conflicts, and excluded records connect to the outcome. Select any document to inspect its role.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500 dark:text-slate-400">
-          <span className="text-cyan-700 dark:text-cyan-300">Cyan border: Selected Evidence</span>
-          <span className="text-amber-700 dark:text-amber-300">Amber: Draft / Superseded</span>
-          <span className="text-rose-700 dark:text-rose-300">Rose: Conflict</span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted shrink-0">
+          <span className="text-[#1b4332] dark:text-[#6ab592] font-medium">Cited proof</span>
+          <span aria-hidden="true">·</span>
+          <span className="text-[#8a5a12] dark:text-[#e0ae5e]">Draft / replaced</span>
+          <span aria-hidden="true">·</span>
+          <span className="text-[#8c2323] dark:text-[#e07a7a]">Conflict</span>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        {/* Interactive SVG Canvas */}
-        <div className="xl:col-span-8 rounded-lg border border-slate-300 dark:border-slate-800 bg-[#060B16] overflow-x-auto">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
+        {/* Clean Editorial SVG Diagram */}
+        <div className="xl:col-span-8 rounded-md border border-line bg-surface overflow-x-auto">
           <svg
             viewBox={`0 0 960 ${svgHeight}`}
-            className="w-full min-w-[720px]"
+            className="w-full min-w-[700px]"
             role="img"
             aria-label="Evidence dependency graph"
           >
             <defs>
-              <marker id="arrow-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#22D3EE" />
+              <marker id="arrow-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" />
               </marker>
               <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#F59E0B" />
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--verdict-insufficient)" />
               </marker>
               <marker id="arrow-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#FB7185" />
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--verdict-ineligible)" />
               </marker>
             </defs>
 
-            {/* Column headers */}
-            <text x={32} y={16} fill="#64748B" fontSize="10" fontFamily="monospace">EXCLUDED / SUPERSEDED</text>
-            <text x={270} y={16} fill="#64748B" fontSize="10" fontFamily="monospace">POLICIES & EXCEPTIONS</text>
-            <text x={520} y={16} fill="#64748B" fontSize="10" fontFamily="monospace">FACTS & CORRECTIONS</text>
-            <text x={770} y={16} fill="#64748B" fontSize="10" fontFamily="monospace">VERDICT</text>
+            <text x={28} y={18} fill="var(--ink-muted)" fontSize="10" fontFamily="var(--font-sans)" fontWeight="600">
+              Excluded or replaced
+            </text>
+            <text x={268} y={18} fill="var(--ink-muted)" fontSize="10" fontFamily="var(--font-sans)" fontWeight="600">
+              Policies and exceptions
+            </text>
+            <text x={518} y={18} fill="var(--ink-muted)" fontSize="10" fontFamily="var(--font-sans)" fontWeight="600">
+              Facts and corrections
+            </text>
+            <text x={768} y={18} fill="var(--ink-muted)" fontSize="10" fontFamily="var(--font-sans)" fontWeight="600">
+              Outcome
+            </text>
 
-            {/* Edges */}
             {edges.map((edge, idx) => {
               const p1 = nodePos.get(edge.from);
               const p2 = edge.to === '__VERDICT__' ? verdictPos : nodePos.get(edge.to);
@@ -228,18 +259,18 @@ export function EvidenceDnaGraph({ details }: EvidenceDnaGraphProps) {
 
               const x1 = p1.x + 170;
               const y1 = p1.y + 23;
-              const x2 = edge.to === '__VERDICT__' ? p2.x : p2.x;
-              const y2 = edge.to === '__VERDICT__' ? p2.y + 28 : p2.y + 23;
+              const x2 = p2.x;
+              const y2 = edge.to === '__VERDICT__' ? p2.y + 30 : p2.y + 23;
 
               const stroke =
                 edge.kind === 'proves' || edge.kind === 'waives'
-                  ? '#22D3EE'
+                  ? 'var(--accent)'
                   : edge.kind === 'conflicts'
-                  ? '#FB7185'
-                  : '#F59E0B';
+                  ? 'var(--verdict-ineligible)'
+                  : 'var(--verdict-insufficient)';
               const marker =
                 edge.kind === 'proves' || edge.kind === 'waives'
-                  ? 'url(#arrow-cyan)'
+                  ? 'url(#arrow-accent)'
                   : edge.kind === 'conflicts'
                   ? 'url(#arrow-rose)'
                   : 'url(#arrow-amber)';
@@ -256,18 +287,17 @@ export function EvidenceDnaGraph({ details }: EvidenceDnaGraphProps) {
                   d={d}
                   fill="none"
                   stroke={stroke}
-                  strokeWidth={edge.kind === 'proves' ? 1.8 : 1.25}
+                  strokeWidth={edge.kind === 'proves' ? 1.6 : 1.15}
                   strokeDasharray={edge.kind === 'supersedes' || edge.kind === 'draft_replaced' ? '4 3' : undefined}
-                  opacity={0.75}
+                  opacity={edge.kind === 'proves' ? 0.9 : 0.65}
                   markerEnd={marker}
                 />
               );
             })}
 
-            {/* Document Nodes */}
             {nodes.map((n) => {
               const pos = nodePos.get(n.id)!;
-              const colors = nodeColorClasses(n);
+              const colors = nodeStyle(n);
               const isFocused = selectedNodeId === n.id;
 
               return (
@@ -280,77 +310,72 @@ export function EvidenceDnaGraph({ details }: EvidenceDnaGraphProps) {
                   <rect
                     width={170}
                     height={nodeHeight}
-                    rx={8}
+                    rx={6}
                     fill={colors.fill}
-                    stroke={isFocused ? '#FFFFFF' : colors.stroke}
-                    strokeWidth={isFocused ? 2 : n.selected ? 1.6 : 1}
+                    stroke={isFocused ? 'var(--ink)' : colors.stroke}
+                    strokeWidth={isFocused ? 1.8 : n.selected ? 1.4 : 1}
                   />
-                  <text x={12} y={19} fill={colors.text} fontSize="12" fontWeight="600" fontFamily="monospace">
+                  <text x={12} y={19} fill={colors.text} fontSize="11.5" fontWeight="600" fontFamily="var(--font-mono)">
                     {n.id}
                   </text>
-                  <text x={12} y={35} fill={n.selected ? '#A5F3FC' : '#94A3B8'} fontSize="10">
-                    {n.label} {n.selected ? '· CITED' : ''}
+                  <text x={12} y={35} fill={colors.sub} fontSize="10" fontFamily="var(--font-sans)">
+                    {n.label}{n.selected ? ' · cited' : ''}
                   </text>
                 </g>
               );
             })}
 
-            {/* Final Verdict Node */}
             <g transform={`translate(${verdictPos.x}, ${verdictPos.y})`}>
               <rect
-                width={160}
-                height={56}
-                rx={10}
-                fill={
-                  details.decision === 'eligible'
-                    ? '#052E16'
-                    : details.decision === 'ineligible'
-                    ? '#4C0519'
-                    : '#451A03'
-                }
-                stroke={
-                  details.decision === 'eligible'
-                    ? '#10B981'
-                    : details.decision === 'ineligible'
-                    ? '#F43F5E'
-                    : '#F59E0B'
-                }
+                width={164}
+                height={60}
+                rx={6}
+                fill="var(--surface)"
+                stroke={verdictStroke}
                 strokeWidth={1.8}
               />
-              <text x={14} y={24} fill="#FFFFFF" fontSize="12" fontWeight="700" fontFamily="monospace">
-                {details.decision.toUpperCase()}
+              <text x={14} y={26} fill={verdictStroke} fontSize="13" fontWeight="600" fontFamily="var(--font-display)">
+                {verdictLabel(details.decision)}
               </text>
-              <text x={14} y={42} fill="#CBD5E1" fontSize="10" fontFamily="monospace">
-                Evidence: {details.evidence.length} doc(s)
+              <text x={14} y={45} fill="var(--ink-muted)" fontSize="10.5" fontFamily="var(--font-sans)">
+                {details.evidence.length} cited document{details.evidence.length === 1 ? '' : 's'}
               </text>
             </g>
           </svg>
         </div>
 
-        {/* Node Explanation Inspector */}
-        <div className="xl:col-span-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-4 space-y-4">
+        {/* Open Inspector Column */}
+        <aside className="xl:col-span-4 space-y-5 xl:pt-1">
           {activeAnalysis ? (
             <>
-              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div className="flex items-baseline justify-between border-b border-line pb-3 gap-3">
                 <div>
-                  <div className="font-mono text-base font-semibold text-cyan-700 dark:text-cyan-300">{activeAnalysis.id}</div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    {activeAnalysis.type} · {activeAnalysis.authorityTier} · {activeAnalysis.status}
+                  <div className="font-mono text-base font-semibold text-ink">{activeAnalysis.id}</div>
+                  <div className="text-xs text-ink-muted mt-0.5">
+                    {activeAnalysis.type.replace(/_/g, ' ')} · {activeAnalysis.authorityTier} · {activeAnalysis.status}
                   </div>
                 </div>
                 <span
-                  className={`text-xs font-medium ${
-                    selectedSet.has(activeAnalysis.id) ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                  className={`text-xs font-medium shrink-0 ${
+                    selectedSet.has(activeAnalysis.id)
+                      ? 'text-[#1b4332] dark:text-[#6ab592]'
+                      : activeAnalysis.isSuperseded || activeAnalysis.supersededBy.length > 0
+                      ? 'text-[#8a5a12] dark:text-[#e0ae5e]'
+                      : 'text-ink-muted'
                   }`}
                 >
-                  {selectedSet.has(activeAnalysis.id) ? 'Selected Evidence' : 'Excluded'}
+                  {selectedSet.has(activeAnalysis.id)
+                    ? 'Essential evidence'
+                    : activeAnalysis.isSuperseded || activeAnalysis.supersededBy.length > 0
+                    ? 'Replaced'
+                    : 'Excluded'}
                 </span>
               </div>
 
-              <div className="space-y-3 text-xs">
-                <div>
-                  <div className="text-slate-500 dark:text-slate-400 font-medium">What Fact / Rule It Proves</div>
-                  <div className="mt-1 text-slate-800 dark:text-slate-200 space-y-1">
+              <dl className="space-y-4 text-xs">
+                <div className="space-y-1">
+                  <dt className="font-medium text-ink-muted">What it establishes</dt>
+                  <dd className="text-sm text-ink space-y-1 leading-relaxed">
                     {activeAnalysis.extractedRequirements.map((r) => (
                       <div key={r.id}>
                         Policy rule: {r.label} ({r.op} {Array.isArray(r.targetValue) ? r.targetValue.join(', ') : String(r.targetValue)})
@@ -358,50 +383,50 @@ export function EvidenceDnaGraph({ details }: EvidenceDnaGraphProps) {
                     ))}
                     {activeAnalysis.extractedFacts.map((f, i) => (
                       <div key={i}>
-                        Verified student fact: {f.label} = {String(f.value)}
+                        Verified record: {f.label} = {String(f.value)}
                       </div>
                     ))}
                     {activeAnalysis.extractedExceptions.map((ex, i) => (
                       <div key={i}>
-                        Official exception: {ex.key} {ex.waivesRequirement ? 'waived' : `relaxed to ${String(ex.relaxedValue)}`}
+                        Approved exception: {ex.key} {ex.waivesRequirement ? 'waived' : `relaxed to ${String(ex.relaxedValue)}`}
                       </div>
                     ))}
                     {activeAnalysis.extractedRequirements.length === 0 &&
                       activeAnalysis.extractedFacts.length === 0 &&
                       activeAnalysis.extractedExceptions.length === 0 && (
-                        <div className="text-slate-500 dark:text-slate-400">No applicable policy or student fact extracted for this scope.</div>
+                        <div className="text-ink-muted">No applicable policy or fact extracted for this scope.</div>
                       )}
-                  </div>
+                  </dd>
                 </div>
 
-                <div>
-                  <div className="text-slate-500 dark:text-slate-400 font-medium">Which Requirement It Satisfies / Affects</div>
-                  <div className="mt-1 text-slate-800 dark:text-slate-200">
+                <div className="space-y-1 pt-3 border-t border-line">
+                  <dt className="font-medium text-ink-muted">Linked requirements</dt>
+                  <dd className="text-sm text-ink leading-relaxed">
                     {relatedReqs.length > 0
                       ? relatedReqs.map((r) => `${r.label} (${r.status})`).join(', ')
                       : 'Not linked to any requirement in the final proof.'}
-                  </div>
+                  </dd>
                 </div>
 
-                <div>
-                  <div className="text-slate-500 dark:text-slate-400 font-medium">Why It Is Necessary / Excluded</div>
-                  <p className="mt-1 text-slate-700 dark:text-slate-300 leading-relaxed">{activeAnalysis.reason}</p>
+                <div className="space-y-1 pt-3 border-t border-line">
+                  <dt className="font-medium text-ink-muted">Why it is included or excluded</dt>
+                  <dd className="text-sm text-ink leading-relaxed">{activeAnalysis.reason}</dd>
                 </div>
 
-                <div>
-                  <div className="text-slate-500 dark:text-slate-400 font-medium">Alternatives Available</div>
-                  <div className="mt-1 text-slate-700 dark:text-slate-300">
+                <div className="space-y-1 pt-3 border-t border-line">
+                  <dt className="font-medium text-ink-muted">Alternative records</dt>
+                  <dd className="text-sm text-ink-muted leading-relaxed">
                     {alternativesForNode.length > 0
                       ? Array.from(new Set(alternativesForNode)).join('; ')
-                      : 'No alternative active record covers this exact obligation.'}
-                  </div>
+                      : 'No alternative active record covers this obligation.'}
+                  </dd>
                 </div>
-              </div>
+              </dl>
             </>
           ) : (
-            <p className="text-xs text-slate-500">Select a node on the Evidence DNA graph to inspect its proof role.</p>
+            <p className="text-sm text-ink-muted">Select a document in the diagram to inspect its role.</p>
           )}
-        </div>
+        </aside>
       </div>
     </section>
   );

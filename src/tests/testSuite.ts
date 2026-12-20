@@ -124,6 +124,7 @@ export const BENCHMARK_TEST_CASES: TestCaseDefinition[] = [
         { id: 'D1', type: 'policy', authority: 'official', status: 'final', content: 'Minimum CGPA 7.0 and zero active backlogs.' },
         { id: 'D2', type: 'policy', authority: 'official', status: 'draft', content: 'Minimum CGPA 7.5.' },
         { id: 'D3', type: 'student_record', authority: 'official', content: 'Asha CGPA is 7.2.' },
+        { id: 'D4', type: 'message', authority: 'unofficial', content: 'Nexa now requires CGPA 8.0.' },
         { id: 'D5', type: 'student_record', authority: 'official', content: 'Asha has zero active backlogs.' },
       ],
     },

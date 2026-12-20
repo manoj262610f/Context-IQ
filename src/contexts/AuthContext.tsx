@@ -1,9 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import type { User } from 'firebase/auth';
-import { auth, BOOTSTRAP_ADMIN_EMAIL, googleProvider, testConnection } from '../lib/firebase.ts';
-import { ensureUserProfile, logAuditEvent } from '../lib/firestoreStore.ts';
+import { auth, googleProvider, testConnection } from '../lib/firebase.ts';
+import { ensureUserProfile, logAuditEvent, updateOwnDisplayName } from '../lib/firestoreStore.ts';
 import type { UserProfileRecord, UserRole } from '../lib/firestoreStore.ts';
 
 interface AuthContextValue {
@@ -17,6 +17,8 @@ interface AuthContextValue {
   signingIn: boolean;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
+  clearAuthError: () => void;
+  updateProfileDisplayName: (nextDisplayName: string) => Promise<void>;
   getIdToken: () => Promise<string | null>;
 }
 
@@ -26,32 +28,51 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfileRecord | null>(null);
+  const [claimAdmin, setClaimAdmin] = useState(false);
   const [firestoreOnline, setFirestoreOnline] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const authSeqRef = useRef(0);
 
   useEffect(() => {
     void testConnection().then((res) => setFirestoreOnline(res.online));
   }, []);
 
   useEffect(() => {
+    let active = true;
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      if (!active) return;
+      const seq = ++authSeqRef.current;
       setUser(nextUser);
       setAuthError(null);
       if (nextUser) {
         try {
-          const loaded = await ensureUserProfile(nextUser);
+          const [loaded, tokenResult] = await Promise.all([
+            ensureUserProfile(nextUser),
+            nextUser.getIdTokenResult().catch(() => null),
+          ]);
+          if (!active || seq !== authSeqRef.current || auth.currentUser?.uid !== nextUser.uid) return;
           setProfile(loaded);
+          const claims = tokenResult?.claims ?? {};
+          setClaimAdmin(Boolean(claims.admin === true || claims.role === 'admin'));
         } catch (err) {
+          if (!active || seq !== authSeqRef.current) return;
           setAuthError(err instanceof Error ? err.message : 'Unable to load workspace profile.');
           setProfile(null);
+          setClaimAdmin(false);
         }
       } else {
         setProfile(null);
+        setClaimAdmin(false);
       }
-      setAuthReady(true);
+      if (active && seq === authSeqRef.current) {
+        setAuthReady(true);
+      }
     });
-    return unsubscribe;
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
@@ -60,12 +81,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       if (cred.user) {
-        const loaded = await ensureUserProfile(cred.user);
-        setProfile(loaded);
-        await logAuditEvent(cred.user.uid, {
+        const expectedUid = cred.user.uid;
+        const [loaded, tokenResult] = await Promise.all([
+          ensureUserProfile(cred.user),
+          cred.user.getIdTokenResult().catch(() => null),
+        ]);
+        if (auth.currentUser?.uid === expectedUid) {
+          setProfile(loaded);
+          const claims = tokenResult?.claims ?? {};
+          setClaimAdmin(Boolean(claims.admin === true || claims.role === 'admin'));
+        }
+        await logAuditEvent(expectedUid, {
           action: 'AUTH_SIGN_IN',
           resourceType: 'session',
-          resourceId: cred.user.uid,
+          resourceId: expectedUid,
           outcome: 'success',
           summary: `Signed in via Google (${loaded.role} role).`,
         });
@@ -92,9 +121,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       await signOut(auth);
       setProfile(null);
+      setClaimAdmin(false);
+      setAuthError(null);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Sign-out failed.');
     }
+  }, []);
+
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
+
+  const updateProfileDisplayName = useCallback(async (nextDisplayName: string) => {
+    if (!auth.currentUser) {
+      throw new Error('Sign in with Google before updating your profile.');
+    }
+    setAuthError(null);
+    const updatedName = await updateOwnDisplayName(auth.currentUser, nextDisplayName);
+    setProfile((prev) => (prev ? { ...prev, displayName: updatedName } : prev));
   }, []);
 
   const getIdToken = useCallback(async (): Promise<string | null> => {
@@ -106,12 +150,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const role: UserRole =
-    profile?.role ??
-    (user?.emailVerified && user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
-      ? 'admin'
-      : 'viewer');
-
+  const role: UserRole = claimAdmin ? 'admin' : profile?.role ?? 'viewer';
   const isAdmin = role === 'admin';
 
   return (
@@ -127,6 +166,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signingIn,
         signInWithGoogle,
         signOutUser,
+        clearAuthError,
+        updateProfileDisplayName,
         getIdToken,
       }}
     >

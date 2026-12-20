@@ -134,7 +134,8 @@ export function extractStudentNameFromText(
   const explicitPatterns = [
     /(?:[Ss]tudent|[Cc]andidate|[Aa]pplicant)[ \t]*(?:[Nn]ame)?[ \t]*[:=-][ \t]*([A-Z][A-Za-z0-9_]{1,20})(?:[ \t]+([A-Z][a-z]{1,20}))?/,
     /(?:[Ss]tudent|[Cc]andidate|[Aa]pplicant)[ \t]+([A-Z][A-Za-z0-9_]{1,20})(?:[ \t]+([A-Z][a-z]{1,20}))?(?=[ \t]*[:,\-;\n]|[ \t]+(?:CGPA|GPA|attendance|has|holds|scored|branch|10th|12th|active|backlogs?)\b)/,
-    /(?:^|[:.,;\n][ \t]*)([A-Z][A-Za-z0-9_]{1,20})(?:[ \t]+([A-Z][a-z]{1,20}))?[ \t]*(?::|-)?[ \t]+(?:CGPA|GPA|attendance|has|holds|scored|is[ \t]+in|is[ \t]+already|belongs|studying|branch|10th|12th|active[ \t]+backlogs?|backlogs?|arrears|currently|now[ \t]+has|completed|supplementary)\b/,
+    /(?:[Tt]ranscript|[Ee]xam[ \t]+[Cc]ell[ \t]+[Rr]ecord|[Ss]tudent[ \t]+[Rr]ecord)[ \t]*,[ \t]*([A-Z][A-Za-z0-9_]{1,20})(?:[ \t]+([A-Z][a-z]{1,20}))?(?=[ \t]*[:,\(\-;]|$)/,
+    /(?:^|[:.,;\n][ \t]*)([A-Z][A-Za-z0-9_]{1,20})(?:[ \t]+([A-Z][a-z]{1,20}))?[ \t]*(?::|-)?[ \t]+(?:CGPA|GPA|attendance|has|holds|scored|is[ \t]+in|is[ \t]+already|belongs|studying|branch|10th|12th|active[ \t]+backlogs?|backlogs?|arrears|currently|now[ \t]+has|completed|cleared|supplementary)\b/,
     /\b(?:for|to|of|regarding)[ \t]+([A-Z][A-Za-z0-9_]{1,20})(?:[ \t]+([A-Z][a-z]{1,20}))?(?=[ \t]*[:,-]|'s|[ \t]+(?:only|qualify|eligible|CGPA|backlogs?|under|for|on|\?|$))/,
     /\b([A-Z][A-Za-z0-9_]{1,20})(?:[ \t]+([A-Z][a-z]{1,20}))?'s[ \t]+(?:CGPA|GPA|backlogs?|active|attendance|branch|record|marks|waiver|exception)\b/,
     /\b(?:Does|Is|Can)[ \t]+([A-Z][A-Za-z0-9_]{1,20})(?:[ \t]+([A-Z][a-z]{1,20}))?[ \t]+(?:qualify|eligible|meet|satisfy|sit)\b/,
@@ -175,7 +176,7 @@ export function determineAuthorityTier(doc: ContextDocument, cleanText: string):
 
   // Check content for strong informal/unverified markers when authority isn't explicitly official
   if (
-    /\b(?:whatsapp|telegram|rumor|unverified|friend\s+told|informal\s+(?:message|chat|note)|self-reported\s+without\s+verification|student\s+claims?\s+without\s+proof)\b/i.test(
+    /\b(?:whatsapp|telegram|discord|reddit|rumor|unverified|friend\s+told|senior\s+told|peer\s+told|group\s+chat|student\s+chat|student\s+forum|forum\s+post|word\s+of\s+mouth|heard\s+(?:from|that)|dm\s+from|text\s+from|informal\s+(?:message|chat|note)|self-reported\s+without\s+verification|student\s+claims?\s+without\s+proof)\b/i.test(
       cleanText
     ) &&
     auth !== 'official'
@@ -184,7 +185,9 @@ export function determineAuthorityTier(doc: ContextDocument, cleanText: string):
   }
 
   if (
-    /\b(?:whatsapp\s+message|unofficial\s+note|informal\s+message|unverified\s+claim|rumor)\b/i.test(cleanText)
+    /\b(?:whatsapp\s+message|telegram\s+message|unofficial\s+(?:note|message|chat|post|rumor)|informal\s+(?:message|note|chat)|unverified\s+claim|rumor|message\s+from\s+(?:a|my|an)\s+(?:senior|friend|classmate|peer|roommate|batchmate|junior|student)|from\s+(?:a|my)\s+(?:senior|friend|classmate|peer|roommate|batchmate|junior)|student\s+chat|group\s+chat)\b/i.test(
+      cleanText
+    )
   ) {
     return 'unofficial';
   }
@@ -205,7 +208,7 @@ export function determineDraftStatus(doc: ContextDocument, cleanText: string): b
     return true;
   }
   if (
-    /\b(?:draft\s+(?:for\s+review|policy|version|circular|guideline|rule|proposal)|subject\s+to\s+final\s+approval|not\s+(?:yet\s+)?final(?:ized)?|preliminary\s+(?:draft|proposal|policy|version)|working\s+draft|unapproved\s+draft)\b/i.test(
+    /\(\s*draft(?:\s*[,;:\-][^\)]*)?\s*\)|\[\s*draft(?:\s*[,;:\-][^\]]*)?\s*\]|\bdraft\s*[:\-]|\b(?:draft\s+(?:for\s+review|policy|version|circular|guideline|rule|proposal)|subject\s+to\s+final\s+approval|not\s+(?:yet\s+)?final(?:ized)?|preliminary\s+(?:draft|proposal|policy|version)|working\s+draft|unapproved\s+draft)\b/i.test(
       cleanText
     )
   ) {
@@ -214,15 +217,18 @@ export function determineDraftStatus(doc: ContextDocument, cleanText: string): b
   return false;
 }
 
-export function extractValidityWindow(cleanText: string): {
+export function extractValidityWindow(
+  cleanText: string,
+  doc?: ContextDocument
+): {
   effectiveFrom?: string;
   validUntil?: string;
 } {
   const validUntilM = cleanText.match(/\bvalid\s+(?:until|till|through)\s+(\d{4}-\d{2}-\d{2})\b/i);
   const effectiveFromM = cleanText.match(/\beffective\s+(?:from|starting|on)\s+(\d{4}-\d{2}-\d{2})\b/i);
   return {
-    effectiveFrom: effectiveFromM?.[1],
-    validUntil: validUntilM?.[1],
+    effectiveFrom: doc?.effective_from || effectiveFromM?.[1],
+    validUntil: doc?.valid_until || validUntilM?.[1],
   };
 }
 
@@ -235,7 +241,16 @@ export function determineExplicitSupersededFlag(
   if (status === 'superseded' || status === 'revoked' || status === 'archived' || status === 'obsolete' || status === 'deprecated' || status === 'expired') {
     return true;
   }
-  if (/\b(?:status\s*:\s*(?:superseded|revoked|archived|expired)|this\s+(?:policy|record)\s+is\s+(?:superseded|revoked|obsolete|expired))\b/i.test(cleanText)) {
+  if (
+    /\b(?:status\s*:\s*(?:superseded|revoked|archived|expired|outdated)|this\s+(?:policy|record)\s+is\s+(?:superseded|revoked|obsolete|expired|outdated))\b/i.test(
+      cleanText
+    ) ||
+    (status !== 'final' &&
+      status !== 'approved' &&
+      /\(\s*(?:superseded|revoked|archived|obsolete|expired|outdated)(?:\s*[,;:\-][^\)]*)?\s*\)|\[\s*(?:superseded|revoked|archived|obsolete|expired|outdated)(?:\s*[,;:\-][^\]]*)?\s*\]/i.test(
+        cleanText
+      ))
+  ) {
     return true;
   }
   // Check policy/exception validity windows (expired or future effective date)
@@ -247,7 +262,7 @@ export function determineExplicitSupersededFlag(
       asOfDate && /^\d{4}-\d{2}-\d{2}$/.test(asOfDate)
         ? asOfDate
         : new Date().toISOString().slice(0, 10);
-    const { effectiveFrom, validUntil } = extractValidityWindow(cleanText);
+    const { effectiveFrom, validUntil } = extractValidityWindow(cleanText, doc);
     if (validUntil && validUntil < todayIso) {
       return true;
     }
@@ -285,7 +300,7 @@ export function extractSupersessionLinks(
 
   // Active voice: "supersedes D2", "replaces draft D2", "official correction to D3", "amends D1"
   const activeRx =
-    /\b(?:supersedes?|replaces?|replacing|overrides?|overriding|revokes?|cancels?|updates?|amends?|corrects?|correcting|correction\s+(?:to|for)|errata\s+(?:to|for)|corrigendum\s+(?:to|for)|revision\s+of|in\s+place\s+of|instead\s+of)\s+(?:(?:earlier|previous|prior|old|draft|policy|record|document|doc|circular)\s+){0,3}#?([A-Za-z0-9_-]+)/gi;
+    /\b(?:supersedes?|superseding|replaces?|replacing|overrides?|overriding|revokes?|cancels?|updates?|amends?|corrects?|correcting|(?:correction|errata|corrigendum)(?:\s*\([^)]*\))?\s+(?:to|for)|revision(?:\s*\([^)]*\))?\s+of|in\s+place\s+of|instead\s+of)\s+(?:(?:earlier|previous|prior|old|draft|policy|record|document|doc|circular)\s+){0,3}#?([A-Za-z0-9_-]+)/gi;
   let m: RegExpExecArray | null;
   while ((m = activeRx.exec(cleanText)) !== null) {
     const refId = m[1];
@@ -328,10 +343,21 @@ export function extractSupersessionLinks(
 export function isPolicyDocument(doc: ContextDocument, cleanText: string): boolean {
   const type = (doc.type || '').toLowerCase();
   if (type === 'policy' || type === 'circular' || type === 'guideline' || type === 'rule') return true;
-  if (type === 'student_record' || type === 'transcript' || type === 'exception' || type === 'correction' || type === 'official_correction') {
+  if (
+    type === 'student_record' ||
+    type === 'transcript' ||
+    type === 'exception' ||
+    type === 'correction' ||
+    type === 'official_correction' ||
+    type === 'message' ||
+    type === 'informal' ||
+    type === 'chat' ||
+    type === 'rumor'
+  ) {
     return false;
   }
-  return /\b(?:minimum\s+cgpa|eligibility\s+criteria|placement\s+policy|requires?\s+.*cgpa|must\s+have\s+.*backlogs?)\b/i.test(
+  if (/\b(?:transcript|exam\s+cell\s+record)\b/i.test(cleanText)) return false;
+  return /\b(?:minimum\s+cgpa|eligibility\s+criteria|placement\s+policy|drive\s+policy|recruitment\s+policy|policy\s*\(\s*(?:final|draft|revised|updated|old|superseded|active|approved|expired|outdated)(?:\s*[,;:\-][^\)]*)?\s*\)|cgpa\s+(?:of\s+)?at\s+least|requires?\s+.*cgpa|must\s+have\s+.*backlogs?)\b/i.test(
     cleanText
   );
 }
@@ -366,7 +392,9 @@ export function extractPolicyRequirements(
     /\b(?:cgpa|gpa)\s+(?:must\s+be\s+)?(?:strictly\s+)?(?:greater\s+than|above|more\s+than|>)\s*(\d+(?:\.\d+)?)\b/i;
   const cgpaMinRxList = [
     /\b(?:minimum|min\.?|at\s+least|not\s+less\s+than)\s+(?:a\s+)?(?:cgpa|gpa)\s*(?:of|:|=|>=)?\s*(\d+(?:\.\d+)?)\b/i,
+    /\b(?:cgpa|gpa)\s+(?:of\s+)?(?:at\s+least|minimum|min\.?|>=)\s*(\d+(?:\.\d+)?)\b/i,
     /\b(?:cgpa|gpa)\s*(?:of|cutoff|requirement|required|min\.?|minimum)?\s*(?::|=|>=|of|at\s+least|minimum)?\s*(\d+(?:\.\d+)?)\s*(?:\+|or\s+higher|or\s+above|minimum)?\b/i,
+    /\b(?:needs?|requires?)\s+(?:a\s+)?(?:cgpa|gpa)\s+(?:of\s+)?(?:at\s+least\s+)?(\d+(?:\.\d+)?)\b/i,
     /\brequires?\s+(?:a\s+)?(\d+(?:\.\d+)?)\s+(?:cgpa|gpa)\b/i,
     /\bminimum\s+(\d+(?:\.\d+)?)\s+(?:cgpa|gpa)\b/i,
   ];

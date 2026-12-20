@@ -65,9 +65,11 @@ export function TestLaboratoryView({
   const [reliabilitySeed, setReliabilitySeed] = useState(20260901);
   const [reliabilityReport, setReliabilityReport] = useState<ReliabilityRunReport | null>(null);
   const [runningReliability, setRunningReliability] = useState(false);
+  const [reliabilityError, setReliabilityError] = useState<string | null>(null);
 
   const [integrityReport, setIntegrityReport] = useState<IntegrityAuditReport | null>(null);
   const [runningIntegrity, setRunningIntegrity] = useState(false);
+  const [integrityError, setIntegrityError] = useState<string | null>(null);
 
   const [independentSeed, setIndependentSeed] = useState(20261218);
   const [independentReport, setIndependentReport] = useState<IndependentEvaluationReport | null>(null);
@@ -76,24 +78,30 @@ export function TestLaboratoryView({
 
   const runIntegrityAudit = async () => {
     setRunningIntegrity(true);
+    setIntegrityError(null);
     try {
       const res = await fetch(apiUrl('/api/tests/integrity/run'), { method: 'POST' });
-      if (res.ok) {
-        const data = (await res.json()) as IntegrityAuditReport;
-        setIntegrityReport(data);
-        if (onSaveEvalRun) {
-          void onSaveEvalRun({
-            suiteType: 'integrity',
-            totalCases: data.totalChecks,
-            passedCases: data.passedChecks,
-            failedCases: data.totalChecks - data.passedChecks,
-            passRate: data.totalChecks > 0 ? Math.round((data.passedChecks / data.totalChecks) * 100) : 0,
-            avgLatencyMs: data.avgLatencyMs,
-            seed: 0,
-            notes: `Citations ${data.citationVerbatimRate}%, consistency ${data.consistencyRate}%`,
-          });
-        }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setIntegrityError(err.error || `HTTP ${res.status}`);
+        return;
       }
+      const data = (await res.json()) as IntegrityAuditReport;
+      setIntegrityReport(data);
+      if (onSaveEvalRun) {
+        void onSaveEvalRun({
+          suiteType: 'integrity',
+          totalCases: data.totalChecks,
+          passedCases: data.passedChecks,
+          failedCases: data.totalChecks - data.passedChecks,
+          passRate: data.totalChecks > 0 ? Math.round((data.passedChecks / data.totalChecks) * 100) : 0,
+          avgLatencyMs: data.avgLatencyMs,
+          seed: 0,
+          notes: `Citations ${data.citationVerbatimRate}%, consistency ${data.consistencyRate}%`,
+        });
+      }
+    } catch (err) {
+      setIntegrityError(err instanceof Error ? err.message : 'Failed to run integrity audit.');
     } finally {
       setRunningIntegrity(false);
     }
@@ -101,28 +109,34 @@ export function TestLaboratoryView({
 
   const runReliabilityArena = async () => {
     setRunningReliability(true);
+    setReliabilityError(null);
     try {
       const res = await fetch(apiUrl('/api/tests/reliability/run'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ seed: reliabilitySeed }),
       });
-      if (res.ok) {
-        const data = (await res.json()) as ReliabilityRunReport;
-        setReliabilityReport(data);
-        if (onSaveEvalRun) {
-          void onSaveEvalRun({
-            suiteType: 'reliability',
-            totalCases: data.totalCasesExecuted,
-            passedCases: data.passedCases,
-            failedCases: data.totalCasesExecuted - data.passedCases,
-            passRate: data.decisionAccuracy,
-            avgLatencyMs: data.avgProcessingTimeMs,
-            seed: data.seed,
-            notes: `Exact evidence ${data.exactEvidenceAccuracy}%`,
-          });
-        }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setReliabilityError(err.error || `HTTP ${res.status}`);
+        return;
       }
+      const data = (await res.json()) as ReliabilityRunReport;
+      setReliabilityReport(data);
+      if (onSaveEvalRun) {
+        void onSaveEvalRun({
+          suiteType: 'reliability',
+          totalCases: data.totalCasesExecuted,
+          passedCases: data.passedCases,
+          failedCases: data.totalCasesExecuted - data.passedCases,
+          passRate: data.decisionAccuracy,
+          avgLatencyMs: data.avgProcessingTimeMs,
+          seed: data.seed,
+          notes: `Exact evidence ${data.exactEvidenceAccuracy}%`,
+        });
+      }
+    } catch (err) {
+      setReliabilityError(err instanceof Error ? err.message : 'Failed to run reliability arena.');
     } finally {
       setRunningReliability(false);
     }
@@ -164,7 +178,17 @@ export function TestLaboratoryView({
   };
 
   const resultMap = new Map((results ?? []).map((r) => [r.id, r]));
-  const categories = ['all', 'eligibility', 'disqualification', 'missing_info', 'authority_resolution', 'conflicts', 'minimization', 'validation', 'security'];
+  const categories = [
+    'all',
+    'eligibility',
+    'disqualification',
+    'missing_info',
+    'authority_resolution',
+    'conflicts',
+    'minimization',
+    'validation',
+    'security',
+  ];
 
   const filteredCases =
     filterCategory === 'all' ? cases : cases.filter((c) => c.category === filterCategory);
@@ -194,150 +218,167 @@ export function TestLaboratoryView({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header & Run Controls */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="font-display text-lg font-semibold text-slate-900 dark:text-white">Reliability Arena & Test Laboratory</h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-            {cases.length} dev benchmark cases, 135 reliability tests, integrity checks, and a separated 220-case independent adversarial suite.
+    <div className="space-y-10">
+      {/* Masthead & Suite Controls */}
+      <header className="border-b border-line pb-6 space-y-5">
+        <div className="space-y-1.5 max-w-2xl">
+          <p className="text-xs font-medium uppercase tracking-[0.12em] text-ink-muted">
+            Verification reference
+          </p>
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink">
+            Reliability Arena &amp; Test Laboratory
+          </h1>
+          <p className="text-sm text-ink-muted">
+            {cases.length} development benchmark cases, 135 reliability tests, integrity checks, and a separated 220-case independent adversarial suite.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => void runIndependentEvaluation()}
-            disabled={runningIndependent}
-            className="inline-flex items-center gap-2 rounded-lg border border-indigo-600/30 dark:border-indigo-500/40 bg-indigo-500/10 px-4 py-2.5 text-xs font-semibold text-indigo-800 dark:text-indigo-200 hover:bg-indigo-500/20 disabled:opacity-50 whitespace-nowrap shrink-0"
+            onClick={onRunAll}
+            disabled={running}
+            className="btn-primary whitespace-nowrap shrink-0 disabled:opacity-50"
           >
-            <FlaskConical className="h-3.5 w-3.5" />
-            {runningIndependent ? 'Running 220 Unseen...' : 'Run 220-Case Independent Eval'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void runIntegrityAudit()}
-            disabled={runningIntegrity}
-            className="inline-flex items-center gap-2 rounded-lg border border-emerald-600/30 dark:border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50 whitespace-nowrap shrink-0"
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            {runningIntegrity ? 'Checking Integrity...' : 'Run Integrity Audit'}
+            <Play className="h-3.5 w-3.5" />
+            {running ? 'Running core tests…' : `Run ${cases.length} core tests`}
           </button>
 
           <button
             type="button"
             onClick={() => void runReliabilityArena()}
             disabled={runningReliability}
-            className="inline-flex items-center gap-2 rounded-lg border border-cyan-600/30 dark:border-cyan-500/40 bg-cyan-500/10 px-4 py-2.5 text-xs font-semibold text-cyan-800 dark:text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-50 whitespace-nowrap shrink-0"
+            className="btn-secondary whitespace-nowrap shrink-0 disabled:opacity-50"
           >
             <Shield className="h-3.5 w-3.5" />
-            {runningReliability ? 'Running 135 Tests...' : 'Run 135-Case Reliability Arena'}
+            {runningReliability ? 'Running 135 tests…' : '135-case reliability arena'}
           </button>
 
           <button
             type="button"
-            onClick={onRunAll}
-            disabled={running}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            onClick={() => void runIntegrityAudit()}
+            disabled={runningIntegrity}
+            className="btn-secondary whitespace-nowrap shrink-0 disabled:opacity-50"
           >
-            <Play className="h-3.5 w-3.5" />
-            {running ? 'Running Core Tests...' : `Run ${cases.length} Core Tests`}
+            <ShieldCheck className="h-3.5 w-3.5" />
+            {runningIntegrity ? 'Checking integrity…' : 'Integrity audit'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void runIndependentEvaluation()}
+            disabled={runningIndependent}
+            className="btn-secondary whitespace-nowrap shrink-0 disabled:opacity-50"
+          >
+            <FlaskConical className="h-3.5 w-3.5" />
+            {runningIndependent ? 'Running 220 unseen…' : '220-case independent eval'}
           </button>
         </div>
-      </section>
+      </header>
 
-      {independentError && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-xs text-rose-700 dark:text-rose-300">
-          Independent Evaluation failed: {independentError}
-        </div>
+      {reliabilityError && (
+        <p role="alert" className="text-xs text-[#8c2323] dark:text-[#e07a7a]">
+          Reliability arena failed: {reliabilityError}
+        </p>
       )}
 
-      {/* Separated Independent Adversarial Evaluation Report (220 Cases / 22 Categories) */}
+      {integrityError && (
+        <p role="alert" className="text-xs text-[#8c2323] dark:text-[#e07a7a]">
+          Integrity audit failed: {integrityError}
+        </p>
+      )}
+
+      {independentError && (
+        <p role="alert" className="text-xs text-[#8c2323] dark:text-[#e07a7a]">
+          Independent evaluation failed: {independentError}
+        </p>
+      )}
+
+      {/* Independent Adversarial Evaluation Report */}
       {independentReport && (
-        <section className="rounded-xl border border-indigo-500/40 bg-white dark:bg-[#0B1222] p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <section className="space-y-5 border-b border-line pb-10">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <div className="font-mono text-[11px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-                Separated from Development Benchmarks · Unseen Adversarial Corpus
-              </div>
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white mt-0.5">
-                Independent Evaluation Report ({independentReport.passedCases}/{independentReport.totalCases} Passed · {independentReport.categoryCount} Categories)
+              <p className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">
+                Unseen adversarial corpus · Separated from dev benchmarks
+              </p>
+              <h2 className="font-display text-2xl font-medium text-ink mt-0.5">
+                Independent evaluation ({independentReport.passedCases}/{independentReport.totalCases} passed · {independentReport.categoryCount} categories)
               </h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
-                Seed: <span className="font-mono text-indigo-700 dark:text-indigo-300">{independentReport.seed}</span> · False Eligible: {independentReport.falseEligibleCount} · False Ineligible: {independentReport.falseIneligibleCount} · Invalid Responses: {independentReport.invalidResponseCount} · Avg Latency: {independentReport.avgLatencyMs}ms
+              <p className="text-xs text-ink-muted mt-1 tabular-nums">
+                Seed <span className="font-mono text-ink">{independentReport.seed}</span> · False eligible: {independentReport.falseEligibleCount} · False ineligible: {independentReport.falseIneligibleCount} · Invalid responses: {independentReport.invalidResponseCount} · Avg latency: {independentReport.avgLatencyMs}ms
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <label htmlFor="ind-seed" className="text-xs text-slate-600 dark:text-slate-400">Seed</label>
+              <label htmlFor="ind-seed" className="text-xs text-ink-muted">Seed</label>
               <input
                 id="ind-seed"
                 type="number"
                 value={independentSeed}
                 onChange={(e) => setIndependentSeed(Number(e.target.value) || 20261218)}
-                className="w-28 rounded-md border border-slate-300 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] px-2.5 py-1 font-mono text-xs text-slate-900 dark:text-white"
+                className="w-28 rounded-md border border-line bg-surface px-2.5 py-1 font-mono text-xs text-ink focus:border-accent focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Decision Accuracy</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+          <dl className="grid grid-cols-2 gap-6 border-t border-b border-line py-4 md:grid-cols-3 lg:grid-cols-5">
+            <div>
+              <dt className="text-[11px] text-ink-muted">Decision accuracy</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold text-[#1b4332] dark:text-[#6ab592] tabular-nums">
                 {independentReport.decisionAccuracy}%
-              </div>
+              </dd>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Exact Evidence</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-cyan-700 dark:text-cyan-300 tabular-nums">
+            <div>
+              <dt className="text-[11px] text-ink-muted">Exact evidence</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold text-accent tabular-nums">
                 {independentReport.exactEvidenceAccuracy}%
-              </div>
+              </dd>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Permutation Invariance</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-indigo-700 dark:text-indigo-300 tabular-nums">
+            <div>
+              <dt className="text-[11px] text-ink-muted">Permutation invariance</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold text-ink tabular-nums">
                 {independentReport.permutationInvarianceRate}%
-              </div>
+              </dd>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Citation Offsets</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+            <div>
+              <dt className="text-[11px] text-ink-muted">Citation offsets</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold text-[#1b4332] dark:text-[#6ab592] tabular-nums">
                 {independentReport.citationOffsetAccuracy}%
-              </div>
+              </dd>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Avg Latency</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-slate-900 dark:text-white tabular-nums">
+            <div>
+              <dt className="text-[11px] text-ink-muted">Avg latency</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold text-ink tabular-nums">
                 {independentReport.avgLatencyMs}ms
-              </div>
+              </dd>
             </div>
-          </div>
+          </dl>
 
-          <div className="overflow-x-auto max-h-80 overflow-y-auto">
+          <div className="overflow-x-auto max-h-80 overflow-y-auto border-b border-line">
             <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-white dark:bg-[#0B1222]">
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                  <th className="py-2 pr-4 font-medium">Unseen Adversarial Category</th>
+              <thead className="sticky top-0 bg-canvas">
+                <tr className="border-b border-line text-ink-muted">
+                  <th className="py-2 pr-4 font-medium">Unseen category</th>
                   <th className="py-2 pr-4 font-medium text-right">Passed / Total</th>
                   <th className="py-2 pr-4 font-medium text-right">Decision</th>
-                  <th className="py-2 pr-4 font-medium text-right">Exact Evidence</th>
-                  <th className="py-2 font-medium text-right">Order Invariant</th>
+                  <th className="py-2 pr-4 font-medium text-right">Exact evidence</th>
+                  <th className="py-2 font-medium text-right">Order invariant</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
+              <tbody className="divide-y divide-line">
                 {independentReport.categories.map((cat) => (
                   <tr key={cat.category}>
-                    <td className="py-1.5 pr-4 font-mono text-slate-800 dark:text-slate-200">{cat.category}</td>
-                    <td className="py-1.5 pr-4 font-mono text-right text-slate-700 dark:text-slate-300 tabular-nums">
+                    <td className="py-2 pr-4 font-mono text-ink">{cat.category}</td>
+                    <td className="py-2 pr-4 font-mono text-right text-ink-muted tabular-nums">
                       {cat.passed}/{cat.total}
                     </td>
-                    <td className="py-1.5 pr-4 font-mono text-right text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    <td className="py-2 pr-4 font-mono text-right text-[#1b4332] dark:text-[#6ab592] tabular-nums">
                       {cat.decisionAccuracy}%
                     </td>
-                    <td className="py-1.5 pr-4 font-mono text-right text-cyan-700 dark:text-cyan-300 tabular-nums">
+                    <td className="py-2 pr-4 font-mono text-right text-accent tabular-nums">
                       {cat.exactEvidenceAccuracy}%
                     </td>
-                    <td className="py-1.5 font-mono text-right text-indigo-700 dark:text-indigo-300 tabular-nums">
+                    <td className="py-2 font-mono text-right text-ink tabular-nums">
                       {cat.permutationInvariance}%
                     </td>
                   </tr>
@@ -347,13 +388,15 @@ export function TestLaboratoryView({
           </div>
 
           {independentReport.failures.length > 0 && (
-            <div className="rounded-lg border border-rose-500/30 bg-rose-50 dark:bg-rose-950/20 p-3 space-y-1.5 text-xs">
-              <div className="font-semibold text-rose-700 dark:text-rose-300">
-                Failures Detected ({independentReport.failures.length})
+            <div className="rounded-md bg-surface-subtle p-4 space-y-1.5 text-xs">
+              <div className="font-semibold text-[#8c2323] dark:text-[#e07a7a]">
+                Failures detected ({independentReport.failures.length})
               </div>
               {independentReport.failures.slice(0, 10).map((f) => (
-                <div key={f.id} className="font-mono text-[11px] text-rose-800 dark:text-rose-200">
-                  {f.id} [{f.category}]: {f.failureReason || `expected ${f.expectedDecision} [${f.expectedEvidence.join(',')}], got ${f.actualDecision} [${f.actualEvidence.join(',')}]`}
+                <div key={f.id} className="font-mono text-[11px] text-ink">
+                  {f.id} [{f.category}]:{' '}
+                  {f.failureReason ||
+                    `expected ${f.expectedDecision} [${f.expectedEvidence.join(',')}], got ${f.actualDecision} [${f.actualEvidence.join(',')}]`}
                 </div>
               ))}
             </div>
@@ -361,38 +404,42 @@ export function TestLaboratoryView({
         </section>
       )}
 
-      {/* Integrity & Traceability Report */}
+      {/* Integrity Audit Report */}
       {integrityReport && (
-        <section className="rounded-xl border border-emerald-500/30 bg-white dark:bg-[#0B1222] p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div>
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-                Integrity, Citation & Boundary-Date Audit ({integrityReport.passedChecks}/{integrityReport.totalChecks} Passed)
-              </h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
-                Verbatim Citations: {integrityReport.citationVerbatimRate}% · Reversed-Order Consistency: {integrityReport.consistencyRate}% · Boundary Dates: {integrityReport.boundaryDateAccuracy}% · Avg Latency: {integrityReport.avgLatencyMs}ms
-              </p>
-            </div>
+        <section className="space-y-4 border-b border-line pb-10">
+          <div>
+            <h2 className="font-display text-2xl font-medium text-ink">
+              Integrity, citation &amp; boundary-date audit ({integrityReport.passedChecks}/{integrityReport.totalChecks} passed)
+            </h2>
+            <p className="text-xs text-ink-muted mt-1 tabular-nums">
+              Verbatim citations: {integrityReport.citationVerbatimRate}% · Reversed-order consistency: {integrityReport.consistencyRate}% · Boundary dates: {integrityReport.boundaryDateAccuracy}% · Avg latency: {integrityReport.avgLatencyMs}ms
+            </p>
           </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto border-t border-b border-line">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                  <th className="py-2 pr-4 font-medium">ID</th>
-                  <th className="py-2 pr-4 font-medium">Category</th>
-                  <th className="py-2 pr-4 font-medium">Check</th>
-                  <th className="py-2 pr-4 font-medium">Actual</th>
-                  <th className="py-2 font-medium text-right">Status</th>
+                <tr className="border-b border-line text-ink-muted">
+                  <th className="py-2.5 pr-4 font-medium">ID</th>
+                  <th className="py-2.5 pr-4 font-medium">Category</th>
+                  <th className="py-2.5 pr-4 font-medium">Check</th>
+                  <th className="py-2.5 pr-4 font-medium">Actual</th>
+                  <th className="py-2.5 font-medium text-right">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+              <tbody className="divide-y divide-line">
                 {integrityReport.results.map((r) => (
                   <tr key={r.id}>
-                    <td className="py-2 pr-4 font-mono text-cyan-700 dark:text-cyan-300 whitespace-nowrap">{r.id}</td>
-                    <td className="py-2 pr-4 font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">{r.category}</td>
-                    <td className="py-2 pr-4 text-slate-800 dark:text-slate-200">{r.title}</td>
-                    <td className="py-2 pr-4 font-mono text-slate-700 dark:text-slate-300">{r.actual}</td>
-                    <td className={`py-2 font-medium text-right whitespace-nowrap ${r.passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
+                    <td className="py-2.5 pr-4 font-mono text-accent whitespace-nowrap">{r.id}</td>
+                    <td className="py-2.5 pr-4 font-mono text-ink-muted whitespace-nowrap">{r.category}</td>
+                    <td className="py-2.5 pr-4 text-ink">{r.title}</td>
+                    <td className="py-2.5 pr-4 font-mono text-ink-muted">{r.actual}</td>
+                    <td
+                      className={`py-2.5 font-medium text-right whitespace-nowrap ${
+                        r.passed
+                          ? 'text-[#1b4332] dark:text-[#6ab592]'
+                          : 'text-[#8c2323] dark:text-[#e07a7a]'
+                      }`}
+                    >
                       {r.passed ? 'Pass' : 'Fail'}
                     </td>
                   </tr>
@@ -405,93 +452,93 @@ export function TestLaboratoryView({
 
       {/* Reliability Arena Report */}
       {reliabilityReport && (
-        <section className="rounded-xl border border-cyan-500/30 bg-white dark:bg-[#0B1222] p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <section className="space-y-5 border-b border-line pb-10">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-                Reliability Arena Execution Report ({reliabilityReport.totalCasesExecuted} Deterministic Cases)
+              <h2 className="font-display text-2xl font-medium text-ink">
+                Reliability arena ({reliabilityReport.totalCasesExecuted} deterministic cases)
               </h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                Deterministic Seed: <span className="font-mono text-cyan-700 dark:text-cyan-300">{reliabilityReport.seed}</span> · Avg Latency:{' '}
-                <span className="font-mono text-slate-900 dark:text-white tabular-nums">{reliabilityReport.avgProcessingTimeMs}ms</span>
+              <p className="text-xs text-ink-muted mt-1">
+                Seed <span className="font-mono text-ink">{reliabilityReport.seed}</span> · Avg latency:{' '}
+                <span className="font-mono text-ink tabular-nums">{reliabilityReport.avgProcessingTimeMs}ms</span>
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <label htmlFor="rel-seed" className="text-xs text-slate-600 dark:text-slate-400">Seed</label>
+              <label htmlFor="rel-seed" className="text-xs text-ink-muted">Seed</label>
               <input
                 id="rel-seed"
                 type="number"
                 value={reliabilitySeed}
                 onChange={(e) => setReliabilitySeed(Number(e.target.value) || 20260901)}
-                className="w-28 rounded-md border border-slate-300 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] px-2.5 py-1 font-mono text-xs text-slate-900 dark:text-white"
+                className="w-28 rounded-md border border-line bg-surface px-2.5 py-1 font-mono text-xs text-ink focus:border-accent focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Total Executed</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-slate-900 dark:text-white tabular-nums">
+          <dl className="grid grid-cols-2 gap-6 border-t border-b border-line py-4 md:grid-cols-3 lg:grid-cols-6">
+            <div>
+              <dt className="text-[11px] text-ink-muted">Total executed</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold text-ink tabular-nums">
                 {reliabilityReport.passedCases}/{reliabilityReport.totalCasesExecuted}
-              </div>
+              </dd>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Decision Accuracy</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+            <div>
+              <dt className="text-[11px] text-ink-muted">Decision accuracy</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold text-[#1b4332] dark:text-[#6ab592] tabular-nums">
                 {reliabilityReport.decisionAccuracy}%
-              </div>
+              </dd>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Exact Evidence Accuracy</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-cyan-700 dark:text-cyan-300 tabular-nums">
+            <div>
+              <dt className="text-[11px] text-ink-muted">Exact evidence</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold text-accent tabular-nums">
                 {reliabilityReport.exactEvidenceAccuracy}%
-              </div>
+              </dd>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Invalid Responses</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-slate-900 dark:text-white tabular-nums">
+            <div>
+              <dt className="text-[11px] text-ink-muted">Invalid responses</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold text-ink tabular-nums">
                 {reliabilityReport.invalidResponseCount}
-              </div>
+              </dd>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Regression Failures</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-slate-900 dark:text-white tabular-nums">
+            <div>
+              <dt className="text-[11px] text-ink-muted">Regression failures</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold text-ink tabular-nums">
                 {reliabilityReport.regressionFailures}
-              </div>
+              </dd>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Avg Latency</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-slate-900 dark:text-white tabular-nums">
+            <div>
+              <dt className="text-[11px] text-ink-muted">Avg latency</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold text-ink tabular-nums">
                 {reliabilityReport.avgProcessingTimeMs}ms
-              </div>
+              </dd>
             </div>
-          </div>
+          </dl>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto border-b border-line">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                  <th className="py-2 pr-4 font-medium">Coverage Category</th>
+                <tr className="border-b border-line text-ink-muted">
+                  <th className="py-2 pr-4 font-medium">Coverage category</th>
                   <th className="py-2 pr-4 font-medium text-right">Passed / Total</th>
-                  <th className="py-2 pr-4 font-medium text-right">Decision Acc.</th>
-                  <th className="py-2 pr-4 font-medium text-right">Exact Evidence Acc.</th>
-                  <th className="py-2 font-medium text-right">Avg Time</th>
+                  <th className="py-2 pr-4 font-medium text-right">Decision acc.</th>
+                  <th className="py-2 pr-4 font-medium text-right">Exact evidence</th>
+                  <th className="py-2 font-medium text-right">Avg time</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
+              <tbody className="divide-y divide-line">
                 {reliabilityReport.categoryBreakdown.map((cat) => (
                   <tr key={cat.category}>
-                    <td className="py-2 pr-4 font-mono text-slate-800 dark:text-slate-200">{cat.category}</td>
-                    <td className="py-2 pr-4 font-mono text-right text-slate-700 dark:text-slate-300 tabular-nums">
+                    <td className="py-2 pr-4 font-mono text-ink">{cat.category}</td>
+                    <td className="py-2 pr-4 font-mono text-right text-ink-muted tabular-nums">
                       {cat.passed}/{cat.total}
                     </td>
-                    <td className="py-2 pr-4 font-mono text-right text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    <td className="py-2 pr-4 font-mono text-right text-[#1b4332] dark:text-[#6ab592] tabular-nums">
                       {cat.decisionAccuracy}%
                     </td>
-                    <td className="py-2 pr-4 font-mono text-right text-cyan-700 dark:text-cyan-300 tabular-nums">
+                    <td className="py-2 pr-4 font-mono text-right text-accent tabular-nums">
                       {cat.exactEvidenceAccuracy}%
                     </td>
-                    <td className="py-2 font-mono text-right text-slate-500 dark:text-slate-400 tabular-nums">
+                    <td className="py-2 font-mono text-right text-ink-muted tabular-nums">
                       {cat.avgTimeMs}ms
                     </td>
                   </tr>
@@ -502,97 +549,97 @@ export function TestLaboratoryView({
         </section>
       )}
 
-      {/* Summary KPIs */}
+      {/* Core Benchmark Summary */}
       {summary && (
-        <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Decision Accuracy</div>
-            <div className="mt-1.5 font-mono text-2xl font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+        <dl className="grid grid-cols-2 gap-6 border-b border-line pb-6 md:grid-cols-3 lg:grid-cols-6">
+          <div>
+            <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">Decision accuracy</dt>
+            <dd className="mt-1 font-display text-2xl font-semibold text-[#1b4332] dark:text-[#6ab592] tabular-nums">
               {summary.decisionAccuracy}%
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
+            </dd>
+            <dd className="text-[11px] text-ink-muted tabular-nums">
               {summary.passedTests} / {summary.totalTests} passed
-            </div>
+            </dd>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Evidence Precision</div>
-            <div className="mt-1.5 font-mono text-2xl font-semibold text-cyan-700 dark:text-cyan-300 tabular-nums">
+          <div>
+            <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">Precision</dt>
+            <dd className="mt-1 font-display text-2xl font-semibold text-accent tabular-nums">
               {summary.averagePrecision}%
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500">Exact ID match ratio</div>
+            </dd>
+            <dd className="text-[11px] text-ink-muted">Exact ID match</dd>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Evidence Recall</div>
-            <div className="mt-1.5 font-mono text-2xl font-semibold text-cyan-700 dark:text-cyan-300 tabular-nums">
+          <div>
+            <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">Recall</dt>
+            <dd className="mt-1 font-display text-2xl font-semibold text-accent tabular-nums">
               {summary.averageRecall}%
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500">Required proof coverage</div>
+            </dd>
+            <dd className="text-[11px] text-ink-muted">Required coverage</dd>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Benchmark Score</div>
-            <div className="mt-1.5 font-mono text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
-              {summary.averageScore} / 100
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500">40 decision + 60 evidence</div>
+          <div>
+            <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">Benchmark score</dt>
+            <dd className="mt-1 font-display text-2xl font-semibold text-ink tabular-nums">
+              {summary.averageScore}/100
+            </dd>
+            <dd className="text-[11px] text-ink-muted">40 decision + 60 evidence</dd>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Demo Case (CW-001)</div>
-            <div className="mt-1.5 font-mono text-2xl font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
-              {summary.demoCaseScore} / 100
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500">D1, D3, D5 exact match</div>
+          <div>
+            <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">CW-001</dt>
+            <dd className="mt-1 font-display text-2xl font-semibold text-[#1b4332] dark:text-[#6ab592] tabular-nums">
+              {summary.demoCaseScore}/100
+            </dd>
+            <dd className="text-[11px] text-ink-muted">D1, D3, D5 exact</dd>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Regression & Invalid</div>
-            <div className="mt-1.5 font-mono text-base font-semibold text-slate-900 dark:text-white tabular-nums">
-              {summary.regressionPassed ? 'Noise Invariant OK' : 'Regression Fail'}
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-              Invalid responses: {summary.invalidResponseCount}
-            </div>
+          <div>
+            <dt className="text-[11px] uppercase tracking-[0.1em] text-ink-muted">Regression</dt>
+            <dd className="mt-1 font-medium text-sm text-ink">
+              {summary.regressionPassed ? 'Noise invariant OK' : 'Regression fail'}
+            </dd>
+            <dd className="text-[11px] text-ink-muted tabular-nums">
+              Invalid: {summary.invalidResponseCount}
+            </dd>
           </div>
-        </section>
+        </dl>
       )}
 
       {/* Category Filter */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {categories.map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            onClick={() => setFilterCategory(cat)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-              filterCategory === cat
-                ? 'bg-blue-600/15 dark:bg-blue-600/20 text-blue-700 dark:text-cyan-300 border border-blue-500/40'
-                : 'bg-white dark:bg-[#0B1222] text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            {cat.replace(/_/g, ' ')}
-          </button>
-        ))}
-      </div>
+      <div className="space-y-4">
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-line">
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setFilterCategory(cat)}
+              className={`px-3 py-2 text-xs whitespace-nowrap transition-colors border-b-2 -mb-px capitalize ${
+                filterCategory === cat
+                  ? 'border-accent font-medium text-ink'
+                  : 'border-transparent text-ink-muted hover:text-ink'
+              }`}
+            >
+              {cat.replace(/_/g, ' ')}
+            </button>
+          ))}
+        </div>
 
-      {/* Test Cases Table */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Test Cases Table */}
+        <div className="overflow-x-auto border-b border-line">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800/80 text-slate-500 dark:text-slate-400">
-                <th className="px-5 py-3 font-medium">ID</th>
-                <th className="px-5 py-3 font-medium">Test Scenario</th>
-                <th className="px-5 py-3 font-medium">Expected</th>
-                <th className="px-5 py-3 font-medium">Actual</th>
-                <th className="px-5 py-3 font-medium text-right">Score</th>
-                <th className="px-5 py-3 font-medium text-right">Status</th>
-                <th className="px-5 py-3 font-medium text-right">Actions</th>
+              <tr className="border-b border-line text-[11px] uppercase tracking-[0.08em] text-ink-muted">
+                <th className="py-3 pr-4 font-medium">ID</th>
+                <th className="py-3 pr-4 font-medium">Test scenario</th>
+                <th className="py-3 pr-4 font-medium">Expected</th>
+                <th className="py-3 pr-4 font-medium">Actual</th>
+                <th className="py-3 pr-4 font-medium text-right">Score</th>
+                <th className="py-3 pr-4 font-medium text-right">Status</th>
+                <th className="py-3 font-medium text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
+            <tbody className="divide-y divide-line">
               {filteredCases.map((tc) => {
                 const res = resultMap.get(tc.id);
                 const isExpanded = expandedId === tc.id;
@@ -601,18 +648,18 @@ export function TestLaboratoryView({
                   <Fragment key={tc.id}>
                     <tr
                       onClick={() => setExpandedId(isExpanded ? null : tc.id)}
-                      className="hover:bg-slate-50 dark:hover:bg-slate-900/40 cursor-pointer"
+                      className="hover:bg-surface-subtle/50 cursor-pointer transition-colors"
                     >
-                      <td className="px-5 py-3 font-mono font-semibold text-cyan-700 dark:text-cyan-300 whitespace-nowrap">
+                      <td className="py-3 pr-4 font-mono font-medium text-accent whitespace-nowrap">
                         {tc.id}
                       </td>
-                      <td className="px-5 py-3 text-slate-800 dark:text-slate-200">{tc.title}</td>
-                      <td className="px-5 py-3 font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      <td className="py-3 pr-4 text-ink">{tc.title}</td>
+                      <td className="py-3 pr-4 font-mono text-ink-muted whitespace-nowrap">
                         {tc.kind === 'validation_reject'
                           ? 'HTTP 400'
                           : `${tc.expectedDecision} · [${(tc.acceptedEvidenceSets?.[0] ?? []).join(', ')}]`}
                       </td>
-                      <td className="px-5 py-3 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                      <td className="py-3 pr-4 font-mono text-ink whitespace-nowrap">
                         {res
                           ? tc.kind === 'validation_reject'
                             ? res.passed
@@ -621,31 +668,31 @@ export function TestLaboratoryView({
                             : `${res.actualDecision} · [${res.actualEvidence.join(', ')}]`
                           : 'Not run'}
                       </td>
-                      <td className="px-5 py-3 font-mono text-right text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                      <td className="py-3 pr-4 font-mono text-right text-ink tabular-nums whitespace-nowrap">
                         {res ? `${res.totalScore}/100` : '—'}
                       </td>
-                      <td className="px-5 py-3 text-right whitespace-nowrap">
+                      <td className="py-3 pr-4 text-right whitespace-nowrap">
                         {!res ? (
-                          <span className="text-slate-500">Pending</span>
+                          <span className="text-ink-muted">Pending</span>
                         ) : res.passed ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
+                          <span className="inline-flex items-center gap-1 text-[#1b4332] dark:text-[#6ab592] font-medium">
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             Pass
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-rose-700 dark:text-rose-400 font-medium">
+                          <span className="inline-flex items-center gap-1 text-[#8c2323] dark:text-[#e07a7a] font-medium">
                             <XCircle className="h-3.5 w-3.5" />
                             Fail
                           </span>
                         )}
                       </td>
-                      <td className="px-5 py-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                      <td className="py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
                             onClick={() => onRunSingle(tc.id)}
                             disabled={running}
-                            className="text-blue-600 dark:text-blue-400 hover:text-cyan-700 dark:hover:text-cyan-300 font-medium"
+                            className="text-accent hover:underline font-medium"
                           >
                             Run
                           </button>
@@ -653,7 +700,7 @@ export function TestLaboratoryView({
                             <button
                               type="button"
                               onClick={() => onLoadCaseIntoInvestigator(tc)}
-                              className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                              className="text-ink-muted hover:text-ink"
                             >
                               Inspect
                             </button>
@@ -662,40 +709,58 @@ export function TestLaboratoryView({
                       </td>
                     </tr>
                     {isExpanded && (
-                      <tr key={`${tc.id}-detail`} className="bg-slate-50 dark:bg-[#060B16]">
-                        <td colSpan={7} className="px-5 py-4">
-                          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+                      <tr key={`${tc.id}-detail`} className="bg-surface-subtle/50">
+                        <td colSpan={7} className="px-4 py-4">
+                          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 text-xs">
                             <div>
-                              <div className="font-semibold text-slate-700 dark:text-slate-300 mb-1">Payload Request</div>
-                              <pre className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1222] p-3 font-mono text-[11px] text-slate-800 dark:text-slate-300 overflow-x-auto max-h-56">
+                              <div className="font-medium text-ink mb-1.5">Payload request</div>
+                              <pre className="rounded-md border border-line bg-surface p-3 font-mono text-[11px] text-ink overflow-x-auto max-h-56">
                                 {JSON.stringify(tc.request, null, 2)}
                               </pre>
                             </div>
                             <div className="space-y-2">
-                              <div className="font-semibold text-slate-700 dark:text-slate-300">Scoring Breakdown</div>
+                              <div className="font-medium text-ink">Official scoring breakdown (40 + 60 = 100)</div>
                               {res ? (
-                                <dl className="divide-y divide-slate-200 dark:divide-slate-800/80 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1222] p-3">
-                                  <div className="py-1.5 flex justify-between">
-                                    <dt className="text-slate-500 dark:text-slate-400">Decision Points (max 40)</dt>
-                                    <dd className="font-mono text-slate-900 dark:text-white tabular-nums">{res.decisionPoints}</dd>
+                                <dl className="divide-y divide-line border-t border-b border-line">
+                                  <div className="py-2 flex justify-between gap-4">
+                                    <dt className="text-ink-muted">Decision points (max 40)</dt>
+                                    <dd className="font-mono text-ink tabular-nums">{res.decisionPoints}</dd>
                                   </div>
-                                  <div className="py-1.5 flex justify-between">
-                                    <dt className="text-slate-500 dark:text-slate-400">Evidence Points (max 60)</dt>
-                                    <dd className="font-mono text-cyan-700 dark:text-cyan-300 tabular-nums">{res.evidencePoints}</dd>
+                                  <div className="py-2 flex justify-between gap-4">
+                                    <dt className="text-ink-muted">Expected vs submitted evidence</dt>
+                                    <dd className="font-mono text-ink tabular-nums text-right">
+                                      [{res.expectedEvidence.join(', ')}] vs [{res.actualEvidence.join(', ')}]
+                                    </dd>
                                   </div>
-                                  <div className="py-1.5 flex justify-between">
-                                    <dt className="text-slate-500 dark:text-slate-400">Precision / Recall</dt>
-                                    <dd className="font-mono text-slate-800 dark:text-slate-200 tabular-nums">
+                                  {(() => {
+                                    const expSet = new Set(res.expectedEvidence);
+                                    const subSet = new Set(res.actualEvidence);
+                                    const matchingIds = res.actualEvidence.filter((id) => expSet.has(id));
+                                    const denom = subSet.size + expSet.size;
+                                    return (
+                                      <div className="py-2 flex justify-between gap-4">
+                                        <dt className="text-ink-muted">Official evidence formula</dt>
+                                        <dd className="font-mono text-accent tabular-nums text-right">
+                                          {denom > 0
+                                            ? `120 × ${matchingIds.length} ÷ (${subSet.size} + ${expSet.size}) = ${res.evidencePoints} / 60`
+                                            : `${res.evidencePoints} / 60`}
+                                        </dd>
+                                      </div>
+                                    );
+                                  })()}
+                                  <div className="py-2 flex justify-between gap-4">
+                                    <dt className="text-ink-muted">Precision / recall</dt>
+                                    <dd className="font-mono text-ink tabular-nums">
                                       {Math.round(res.precision * 100)}% / {Math.round(res.recall * 100)}%
                                     </dd>
                                   </div>
-                                  <div className="py-1.5 flex justify-between">
-                                    <dt className="text-slate-500 dark:text-slate-400">Execution Time</dt>
-                                    <dd className="font-mono text-slate-800 dark:text-slate-200 tabular-nums">{res.executionTimeMs}ms</dd>
+                                  <div className="py-2 flex justify-between gap-4">
+                                    <dt className="text-ink-muted">Execution time</dt>
+                                    <dd className="font-mono text-ink tabular-nums">{res.executionTimeMs}ms</dd>
                                   </div>
                                 </dl>
                               ) : (
-                                <p className="text-slate-500">Click Run to compute exact scoring breakdown.</p>
+                                <p className="text-ink-muted">Click Run to compute exact scoring breakdown.</p>
                               )}
                             </div>
                           </div>
@@ -708,15 +773,15 @@ export function TestLaboratoryView({
             </tbody>
           </table>
         </div>
-      </section>
+      </div>
 
       {/* Custom Test Case Runner */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0B1222] p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">Custom Test Case Runner</h2>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-              Execute arbitrary JSON payloads directly against the backend deterministic engine.
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="space-y-0.5">
+            <h2 className="font-display text-2xl font-medium text-ink">Custom test case runner</h2>
+            <p className="text-xs text-ink-muted">
+              Execute arbitrary JSON payloads directly against the deterministic backend engine.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -727,7 +792,7 @@ export function TestLaboratoryView({
                 setCustomOutput(null);
                 setCustomError(null);
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-800 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="btn-secondary"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Reset
@@ -736,28 +801,28 @@ export function TestLaboratoryView({
               type="button"
               onClick={runCustomTest}
               disabled={runningCustom}
-              className="rounded-lg bg-cyan-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-cyan-500 disabled:opacity-50"
+              className="btn-primary disabled:opacity-50"
             >
-              {runningCustom ? 'Running...' : 'Execute Custom Test'}
+              {runningCustom ? 'Running…' : 'Execute custom test'}
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <textarea
             value={customJson}
             onChange={(e) => setCustomJson(e.target.value)}
             rows={10}
-            className="w-full rounded-lg border border-slate-300 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3 font-mono text-xs text-slate-900 dark:text-slate-200 focus:border-cyan-500 dark:focus:border-cyan-400 focus:outline-none"
+            className="w-full rounded-md border border-line bg-surface p-3.5 font-mono text-xs text-ink focus:border-accent focus:outline-none"
           />
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#060B16] p-3 font-mono text-xs">
-            <div className="text-slate-500 dark:text-slate-400 mb-2">Engine Response</div>
+          <div className="rounded-md border border-line bg-surface-subtle p-4 font-mono text-xs">
+            <div className="text-ink-muted mb-2">Engine response</div>
             {customError ? (
-              <pre className="text-rose-700 dark:text-rose-400 whitespace-pre-wrap">{customError}</pre>
+              <pre className="text-[#8c2323] dark:text-[#e07a7a] whitespace-pre-wrap">{customError}</pre>
             ) : customOutput ? (
-              <pre className="text-emerald-700 dark:text-emerald-300 whitespace-pre-wrap">{customOutput}</pre>
+              <pre className="text-[#1b4332] dark:text-[#6ab592] whitespace-pre-wrap">{customOutput}</pre>
             ) : (
-              <p className="text-slate-500">Click Execute Custom Test to view output.</p>
+              <p className="text-ink-muted font-sans">Click &ldquo;Execute custom test&rdquo; to view output.</p>
             )}
           </div>
         </div>

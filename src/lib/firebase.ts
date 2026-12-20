@@ -12,7 +12,6 @@ googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const FIREBASE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
-export const BOOTSTRAP_ADMIN_EMAIL = 'manojreddy8022@gmail.com';
 
 export enum OperationType {
   CREATE = 'create',
@@ -40,6 +39,29 @@ export interface FirestoreErrorInfo {
   };
 }
 
+export function formatFirestoreError(
+  error: unknown,
+  _operationType: OperationType,
+  _path: string | null
+): string {
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const code =
+    error && typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+
+  if (code === 'permission-denied' || /Missing or insufficient permissions/i.test(rawMessage)) {
+    return "You don't have permission to perform this action.";
+  }
+  if (code === 'unauthenticated' || /unauthenticated/i.test(rawMessage)) {
+    return 'Please sign in to continue.';
+  }
+  if (code === 'unavailable' || /client is offline/i.test(rawMessage)) {
+    return "We're having trouble connecting right now. Please try again.";
+  }
+  return "We couldn't save your changes right now. Please try again.";
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
@@ -63,7 +85,7 @@ export function handleFirestoreError(
     path,
   };
   console.error('Firestore Error:', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  throw new Error(formatFirestoreError(error, operationType, path));
 }
 
 let connectionTested = false;

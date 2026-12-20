@@ -22,7 +22,12 @@ export interface ContextDocument {
   authority: AuthorityLevel;
   status?: PolicyStatus;
   content: string;
+  text?: string;
+  source?: string;
+  title?: string;
   date?: string;
+  effective_from?: string;
+  valid_until?: string;
   supersedes?: string | string[];
   superseded_doc_id?: string;
   corrects?: string | string[];
@@ -36,9 +41,13 @@ export interface ContextWarRequest {
   question: string;
   documents: ContextDocument[];
   as_of_date?: string;
+  student_name?: string;
+  placement_company?: string;
+  applicable_drive?: string;
 }
 
 export interface ContextWarResponse {
+  case_id?: string;
   decision: DecisionType;
   evidence: string[];
 }
@@ -121,6 +130,9 @@ export interface DecisionReportSummary {
   controllingDocuments: Array<{
     docId: string;
     role: string;
+    authorityTier?: 'official' | 'unofficial';
+    status?: string;
+    docType?: string;
     authorityRationale: string;
     quote: string;
     charStart: number;
@@ -130,6 +142,9 @@ export interface DecisionReportSummary {
   rejectedDocuments: Array<{
     docId: string;
     category: 'superseded' | 'draft' | 'unofficial' | 'unrelated' | 'redundant' | 'conflict';
+    status?: string;
+    isSuperseded?: boolean;
+    supersededBy?: string[];
     reason: string;
     quote: string;
   }>;
@@ -151,6 +166,8 @@ export interface DocumentAnalysis {
   authorityTier: 'official' | 'unofficial';
   status: 'final' | 'draft' | 'superseded' | 'unofficial' | 'unknown';
   effectiveStatus: 'active' | 'superseded' | 'draft' | 'unofficial' | 'excluded_unrelated';
+  isSuperseded: boolean;
+  isControllingPolicy: boolean;
   supersededBy: string[];
   supersedes: string[];
   corrects: string[];
@@ -166,6 +183,36 @@ export interface DocumentAnalysis {
   injectionDetected: boolean;
   ignoredSegments: string[];
   roleInDecision: 'selected_evidence' | 'superseded' | 'draft_excluded' | 'unofficial_ignored' | 'unrelated_excluded' | 'conflict_participant' | 'redundant_excluded';
+  reason: string;
+}
+
+export interface CanonicalDocumentEntry {
+  id: string;
+  type: string;
+  authority: string;
+  authorityTier: 'official' | 'unofficial';
+  status: 'final' | 'draft' | 'superseded' | 'unofficial' | 'unknown';
+  effectiveStatus: 'active' | 'superseded' | 'draft' | 'unofficial' | 'excluded_unrelated';
+  isSuperseded: boolean;
+  isSelectedEvidence: boolean;
+  isControllingPolicy: boolean;
+  supersedes: string[];
+  supersededBy: string[];
+  corrects: string[];
+  date?: string;
+  effectiveFrom?: string;
+  validUntil?: string;
+  driveScope?: string;
+  studentScope?: string;
+  originalContent: string;
+  roleInDecision: DocumentAnalysis['roleInDecision'];
+  reason: string;
+}
+
+export interface SupersededRecordSummary {
+  docId: string;
+  status: 'draft' | 'superseded';
+  supersededBy: string[];
   reason: string;
 }
 
@@ -192,6 +239,9 @@ export interface InvestigationDetails {
   processingTimeMs: number;
   targetDrive?: string;
   targetStudent?: string;
+  controllingPolicyIds: string[];
+  documentRegistry: CanonicalDocumentEntry[];
+  supersededRecords: SupersededRecordSummary[];
   documentAnalyses: DocumentAnalysis[];
   requirementEvaluations: RequirementEvaluation[];
   evidenceJustifications: Array<{
@@ -206,6 +256,9 @@ export interface InvestigationDetails {
     docId: string;
     reason: string;
     category: 'superseded' | 'draft' | 'unofficial' | 'unrelated' | 'redundant';
+    status?: string;
+    isSuperseded?: boolean;
+    supersededBy?: string[];
   }>;
   missingInformation: string[];
   unresolvedConflicts: Array<{

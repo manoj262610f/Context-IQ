@@ -1,0 +1,1023 @@
+{
+  "datasetVersion": "1.0.0",
+  "generatedAt": "2026-12-19T00:00:00.000Z",
+  "storageMode": "bundled_read_only",
+  "firestoreSeeded": false,
+  "firestoreNote": "Stored in the isolated read-only Demo Library dataset (src/data/demoLibrary/). Live Firestore seeding requires server-side Firebase Admin credentials, which are not provisioned in this environment, and client security rules were kept strictly intact.",
+  "isolatedFromUserHistory": true,
+  "judgeDemoUnchanged": true,
+  "totalCases": 50,
+  "totalDocuments": 467,
+  "minDocsPerCase": 8,
+  "maxDocsPerCase": 12,
+  "categoryCounts": {
+    "Student placement eligibility": 15,
+    "Scholarship eligibility": 8,
+    "Admission and academic eligibility": 7,
+    "Institutional policy conflicts": 7,
+    "Procurement and vendor compliance": 5,
+    "HR and organizational policy": 4,
+    "Regulatory and administrative compliance": 4
+  },
+  "outcomeGroupCounts": {
+    "eligible": 18,
+    "ineligible": 16,
+    "insufficient_info": 10,
+    "exception_or_conflict": 6
+  },
+  "verdictCounts": {
+    "eligible": 21,
+    "ineligible": 16,
+    "insufficient_info": 13
+  },
+  "complexityCounts": {
+    "standard": 14,
+    "intermediate": 17,
+    "challenging": 19
+  },
+  "challengingCaseCount": 19,
+  "allExpectedVerdictsMatched": true,
+  "allOffsetsVerified": true,
+  "checksumSha256": "3992d13f3660fee470962096343dc4a43019511daee58d223c7064d177118dcb",
+  "cases": [
+    {
+      "caseId": "DEMO-001",
+      "title": "Revaluation Clears Threshold Under Final Placement Policy",
+      "category": "Student placement eligibility",
+      "complexity": "challenging",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 3,
+      "summary": "Post-revaluation CGPA upgrade meets final policy while ignoring a stricter draft and unofficial chat claim.",
+      "tags": [
+        "revaluation",
+        "draft-vs-final",
+        "correction",
+        "rumor-ignored"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-09-15",
+      "documentCount": 10
+    },
+    {
+      "caseId": "DEMO-002",
+      "title": "Multi-Criteria Drive With Superseded v1 Policy",
+      "category": "Student placement eligibility",
+      "complexity": "standard",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 3,
+      "summary": "Straightforward placement check where an older stricter policy was formally replaced before screening.",
+      "tags": [
+        "superseded-policy",
+        "attendance",
+        "cgpa"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-01",
+      "documentCount": 9
+    },
+    {
+      "caseId": "DEMO-003",
+      "title": "Supplementary Exam Correction Clears Active Backlog",
+      "category": "Student placement eligibility",
+      "complexity": "intermediate",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Exam board correction supersedes an earlier backlog record before drive shortlisting.",
+      "tags": [
+        "backlog-correction",
+        "supplementary-exam"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-12",
+      "documentCount": 10
+    },
+    {
+      "caseId": "DEMO-004",
+      "title": "Full Multi-Factor Engineering Drive Verification",
+      "category": "Student placement eligibility",
+      "complexity": "standard",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 3,
+      "summary": "Complete eligibility profile across branch, school marks, and unplaced status.",
+      "tags": [
+        "branch",
+        "tenth-twelfth",
+        "unplaced"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-20",
+      "documentCount": 9
+    },
+    {
+      "caseId": "DEMO-005",
+      "title": "Draft Stricter Policy & False Offer Rumor Excluded",
+      "category": "Student placement eligibility",
+      "complexity": "challenging",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Separating official final policy from draft updates and unverified rumor about an existing offer.",
+      "tags": [
+        "draft-vs-final",
+        "rumor-ignored",
+        "disciplinary"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-01",
+      "documentCount": 11
+    },
+    {
+      "caseId": "DEMO-006",
+      "title": "Future Effective Policy Not Yet Active on Review Date",
+      "category": "Student placement eligibility",
+      "complexity": "challenging",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Date-sensitive evaluation distinguishing an active policy from one scheduled for next month.",
+      "tags": [
+        "future-policy",
+        "effective-date"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-10",
+      "documentCount": 10
+    },
+    {
+      "caseId": "DEMO-007",
+      "title": "CGPA Remains Below Threshold After Revaluation",
+      "category": "Student placement eligibility",
+      "complexity": "intermediate",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Revaluation improves the score but still falls short of the governing threshold.",
+      "tags": [
+        "revaluation",
+        "cgpa-shortfall"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-09-20",
+      "documentCount": 9
+    },
+    {
+      "caseId": "DEMO-008",
+      "title": "Active Backlogs Disqualify High-CGPA Candidate",
+      "category": "Student placement eligibility",
+      "complexity": "standard",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Strong CGPA cannot offset unresolved active backlogs without an official waiver.",
+      "tags": [
+        "active-backlogs",
+        "strict-rule"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-05",
+      "documentCount": 8
+    },
+    {
+      "caseId": "DEMO-009",
+      "title": "Non-Eligible Branch Excluded Under Drive Circular",
+      "category": "Student placement eligibility",
+      "complexity": "standard",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Branch restriction excludes a candidate who otherwise holds a strong CGPA.",
+      "tags": [
+        "branch-exclusion"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-08",
+      "documentCount": 8
+    },
+    {
+      "caseId": "DEMO-010",
+      "title": "Existing Placement Offer Violates Unplaced-Only Rule",
+      "category": "Student placement eligibility",
+      "complexity": "intermediate",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Enforcing the one-offer policy during secondary placement drives.",
+      "tags": [
+        "unplaced-rule",
+        "offer-status"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-14",
+      "documentCount": 9
+    },
+    {
+      "caseId": "DEMO-011",
+      "title": "Pending Disciplinary Action Blocks Placement Clearance",
+      "category": "Student placement eligibility",
+      "complexity": "intermediate",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Conduct clearance check overrides strong academic performance.",
+      "tags": [
+        "disciplinary",
+        "conduct-clearance"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-25",
+      "documentCount": 10
+    },
+    {
+      "caseId": "DEMO-012",
+      "title": "Missing Official Attendance Verification",
+      "category": "Student placement eligibility",
+      "complexity": "intermediate",
+      "outcomeGroup": "insufficient_info",
+      "expectedDecision": "insufficient_info",
+      "verifiedDecision": "insufficient_info",
+      "verifiedEvidenceCount": 1,
+      "summary": "CGPA is verified, but a required attendance figure appears only in an informal message.",
+      "tags": [
+        "missing-evidence",
+        "unofficial-ignored"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-28",
+      "documentCount": 9
+    },
+    {
+      "caseId": "DEMO-013",
+      "title": "Unofficial CGPA Claim Without Official Transcript",
+      "category": "Student placement eligibility",
+      "complexity": "standard",
+      "outcomeGroup": "insufficient_info",
+      "expectedDecision": "insufficient_info",
+      "verifiedDecision": "insufficient_info",
+      "verifiedEvidenceCount": 1,
+      "summary": "Missing authoritative academic record prevents automated approval or rejection.",
+      "tags": [
+        "missing-transcript",
+        "unofficial-only"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-04",
+      "documentCount": 8
+    },
+    {
+      "caseId": "DEMO-014",
+      "title": "Official Dean Waiver Relaxes CGPA Minimum",
+      "category": "Student placement eligibility",
+      "complexity": "challenging",
+      "outcomeGroup": "exception_or_conflict",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 3,
+      "summary": "Authorized individual exception overrides a standard threshold without altering the general rule.",
+      "tags": [
+        "waiver",
+        "exception",
+        "dean-approval"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-08",
+      "documentCount": 10
+    },
+    {
+      "caseId": "DEMO-015",
+      "title": "Authorized Waiver Permits One Active Backlog",
+      "category": "Student placement eligibility",
+      "complexity": "challenging",
+      "outcomeGroup": "exception_or_conflict",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 3,
+      "summary": "Targeted committee exception permits a single pending backlog under final review.",
+      "tags": [
+        "waiver",
+        "active-backlog",
+        "exception"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-12",
+      "documentCount": 11
+    },
+    {
+      "caseId": "DEMO-016",
+      "title": "Merit Fellowship Screening Excluding Draft Circular",
+      "category": "Scholarship eligibility",
+      "complexity": "standard",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Standard scholarship evaluation cleanly separating final fellowship rules from draft revisions.",
+      "tags": [
+        "scholarship",
+        "draft-vs-final"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-09-25",
+      "documentCount": 9
+    },
+    {
+      "caseId": "DEMO-017",
+      "title": "Three-Step Policy Chain for STEM Grant Award",
+      "category": "Scholarship eligibility",
+      "complexity": "challenging",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Multi-step policy revision chain where only the final enacted version governs.",
+      "tags": [
+        "supersession-chain",
+        "scholarship"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-18",
+      "documentCount": 11
+    },
+    {
+      "caseId": "DEMO-018",
+      "title": "Attendance Correction Restores Scholarship Eligibility",
+      "category": "Scholarship eligibility",
+      "complexity": "intermediate",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Lab attendance misreporting corrected prior to disbursement.",
+      "tags": [
+        "attendance-correction",
+        "scholarship"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-22",
+      "documentCount": 9
+    },
+    {
+      "caseId": "DEMO-019",
+      "title": "Attendance Shortfall Disqualifies Merit Award",
+      "category": "Scholarship eligibility",
+      "complexity": "standard",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Fails minimum attendance criterion for scholarship renewal.",
+      "tags": [
+        "attendance-shortfall",
+        "scholarship"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-15",
+      "documentCount": 8
+    },
+    {
+      "caseId": "DEMO-020",
+      "title": "Prior Backlog History Violates Honors Aid Rule",
+      "category": "Scholarship eligibility",
+      "complexity": "intermediate",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Distinguishes active backlogs from cumulative backlog history.",
+      "tags": [
+        "history-backlogs",
+        "scholarship"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-20",
+      "documentCount": 9
+    },
+    {
+      "caseId": "DEMO-021",
+      "title": "Strict Greater-Than Boundary Check at 8.5 CGPA",
+      "category": "Scholarship eligibility",
+      "complexity": "challenging",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Exact boundary test comparing > 8.5 against an observed value of 8.5.",
+      "tags": [
+        "boundary-test",
+        "strict-inequality"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-02",
+      "documentCount": 9
+    },
+    {
+      "caseId": "DEMO-022",
+      "title": "Missing Disciplinary Clearance for Endowment Grant",
+      "category": "Scholarship eligibility",
+      "complexity": "intermediate",
+      "outcomeGroup": "insufficient_info",
+      "expectedDecision": "insufficient_info",
+      "verifiedDecision": "insufficient_info",
+      "verifiedEvidenceCount": 1,
+      "summary": "Incomplete conduct verification holds scholarship disbursement.",
+      "tags": [
+        "missing-disciplinary",
+        "scholarship"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-03",
+      "documentCount": 8
+    },
+    {
+      "caseId": "DEMO-023",
+      "title": "Missing 12th Percentage for First-Gen Award",
+      "category": "Scholarship eligibility",
+      "complexity": "standard",
+      "outcomeGroup": "insufficient_info",
+      "expectedDecision": "insufficient_info",
+      "verifiedDecision": "insufficient_info",
+      "verifiedEvidenceCount": 1,
+      "summary": "Unverified school marks prevent final award confirmation.",
+      "tags": [
+        "missing-evidence",
+        "twelfth-pct"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-06",
+      "documentCount": 8
+    },
+    {
+      "caseId": "DEMO-024",
+      "title": "Honors Track Admission With Verified Internship",
+      "category": "Admission and academic eligibility",
+      "complexity": "standard",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 3,
+      "summary": "Complete honors specialization admission check.",
+      "tags": [
+        "admission",
+        "internship",
+        "honors"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-09-28",
+      "documentCount": 9
+    },
+    {
+      "caseId": "DEMO-025",
+      "title": "Research Lab Admission Ignoring Stricter Draft",
+      "category": "Admission and academic eligibility",
+      "complexity": "intermediate",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Distinguishes final lab admissions criteria from an earlier unapproved proposal.",
+      "tags": [
+        "admission",
+        "draft-excluded",
+        "history-backlogs"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-10",
+      "documentCount": 10
+    },
+    {
+      "caseId": "DEMO-026",
+      "title": "Exchange Admission After Official Backlog Correction",
+      "category": "Admission and academic eligibility",
+      "complexity": "challenging",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Cross-department record error corrected prior to international exchange approval.",
+      "tags": [
+        "exchange",
+        "correction",
+        "attendance"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-24",
+      "documentCount": 10
+    },
+    {
+      "caseId": "DEMO-027",
+      "title": "Missing Mandatory Internship for Robotics Track",
+      "category": "Admission and academic eligibility",
+      "complexity": "standard",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Explicitly unfulfilled internship requirement blocks track admission.",
+      "tags": [
+        "internship",
+        "admission"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-26",
+      "documentCount": 8
+    },
+    {
+      "caseId": "DEMO-028",
+      "title": "10th Percentage Below Admission Minimum",
+      "category": "Admission and academic eligibility",
+      "complexity": "intermediate",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Secondary school cutoff disqualifies an otherwise strong graduate applicant.",
+      "tags": [
+        "tenth-pct",
+        "admission"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-29",
+      "documentCount": 9
+    },
+    {
+      "caseId": "DEMO-029",
+      "title": "Draft-Only Admission Policy Cannot Govern Decision",
+      "category": "Admission and academic eligibility",
+      "complexity": "challenging",
+      "outcomeGroup": "insufficient_info",
+      "expectedDecision": "insufficient_info",
+      "verifiedDecision": "insufficient_info",
+      "verifiedEvidenceCount": 1,
+      "summary": "Prevents premature decisions based strictly on unapproved draft guidelines.",
+      "tags": [
+        "draft-only",
+        "no-final-policy"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-05",
+      "documentCount": 8
+    },
+    {
+      "caseId": "DEMO-030",
+      "title": "Medical Attendance Waiver Enables Honors Progression",
+      "category": "Admission and academic eligibility",
+      "complexity": "challenging",
+      "outcomeGroup": "exception_or_conflict",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 3,
+      "summary": "Documented medical accommodation lowers the attendance threshold for one student.",
+      "tags": [
+        "waiver",
+        "attendance",
+        "medical-exception"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-11",
+      "documentCount": 10
+    },
+    {
+      "caseId": "DEMO-031",
+      "title": "Four-Document Supersession Chain With Injection Noise",
+      "category": "Institutional policy conflicts",
+      "complexity": "challenging",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Deep policy replacement chain resolves cleanly to the latest authorized final policy.",
+      "tags": [
+        "supersession-chain",
+        "injection-isolation"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-15",
+      "documentCount": 12
+    },
+    {
+      "caseId": "DEMO-032",
+      "title": "Expired Emergency Addendum Excluded in Favor of Standing Rule",
+      "category": "Institutional policy conflicts",
+      "complexity": "challenging",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Time-bounded addendum automatically expires without manual revocation.",
+      "tags": [
+        "expired-policy",
+        "validity-window"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-15",
+      "documentCount": 10
+    },
+    {
+      "caseId": "DEMO-033",
+      "title": "Amended Final Policy Tightens Cutoff Below Candidate Score",
+      "category": "Institutional policy conflicts",
+      "complexity": "challenging",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Later final amendment lawfully tightens eligibility rules.",
+      "tags": [
+        "policy-amendment",
+        "supersedes"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-30",
+      "documentCount": 10
+    },
+    {
+      "caseId": "DEMO-034",
+      "title": "Scope Mismatch — Only Unrelated Policies Exist",
+      "category": "Institutional policy conflicts",
+      "complexity": "challenging",
+      "outcomeGroup": "insufficient_info",
+      "expectedDecision": "insufficient_info",
+      "verifiedDecision": "insufficient_info",
+      "verifiedEvidenceCount": 1,
+      "summary": "Prevents misapplying another program’s threshold to a mismatched scope.",
+      "tags": [
+        "scope-mismatch",
+        "unrelated-policy"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-01",
+      "documentCount": 9
+    },
+    {
+      "caseId": "DEMO-035",
+      "title": "Equal-Authority Final Policies Conflict on CGPA",
+      "category": "Institutional policy conflicts",
+      "complexity": "challenging",
+      "outcomeGroup": "exception_or_conflict",
+      "expectedDecision": "insufficient_info",
+      "verifiedDecision": "insufficient_info",
+      "verifiedEvidenceCount": 3,
+      "summary": "Unresolved policy contradiction requires human governance escalation.",
+      "tags": [
+        "policy-conflict",
+        "equal-authority",
+        "escalation"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-08",
+      "documentCount": 10
+    },
+    {
+      "caseId": "DEMO-036",
+      "title": "Conflicting Official Records on Active Backlogs",
+      "category": "Institutional policy conflicts",
+      "complexity": "challenging",
+      "outcomeGroup": "exception_or_conflict",
+      "expectedDecision": "insufficient_info",
+      "verifiedDecision": "insufficient_info",
+      "verifiedEvidenceCount": 3,
+      "summary": "Contradictory authoritative student records trigger cautious inconclusive verdict.",
+      "tags": [
+        "record-conflict",
+        "equal-authority"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-10",
+      "documentCount": 10
+    },
+    {
+      "caseId": "DEMO-037",
+      "title": "Conflicting Final Attendance Standards With No Supersession",
+      "category": "Institutional policy conflicts",
+      "complexity": "challenging",
+      "outcomeGroup": "exception_or_conflict",
+      "expectedDecision": "insufficient_info",
+      "verifiedDecision": "insufficient_info",
+      "verifiedEvidenceCount": 3,
+      "summary": "Unreconciled attendance rules prevent definitive adjudication.",
+      "tags": [
+        "policy-conflict",
+        "attendance"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-12",
+      "documentCount": 11
+    },
+    {
+      "caseId": "DEMO-038",
+      "title": "Cloud Vendor Passes Procurement Compliance Audit",
+      "category": "Procurement and vendor compliance",
+      "complexity": "standard",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 3,
+      "summary": "Approved IT supplier satisfies all active procurement compliance benchmarks.",
+      "tags": [
+        "procurement",
+        "vendor-compliance",
+        "sla"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-12",
+      "documentCount": 9,
+      "modelingNote": "Modeled on Context IQ’s structured rule vocabulary so the deterministic engine evaluates exact verifiable criteria: compliance index (CGPA scale), open audit findings (active backlogs), SLA uptime / compliance rate (attendance %), vendor track code (branch), and ethics clearance (disciplinary record)."
+    },
+    {
+      "caseId": "DEMO-039",
+      "title": "Re-Audit Clears Open Finding for Hardware Supplier",
+      "category": "Procurement and vendor compliance",
+      "complexity": "intermediate",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Remediation audit supersedes a prior conditional non-compliance finding.",
+      "tags": [
+        "procurement",
+        "re-audit",
+        "correction"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-20",
+      "documentCount": 10,
+      "modelingNote": "Modeled on Context IQ’s structured rule vocabulary so the deterministic engine evaluates exact verifiable criteria: compliance index (CGPA scale), open audit findings (active backlogs), SLA uptime / compliance rate (attendance %), vendor track code (branch), and ethics clearance (disciplinary record)."
+    },
+    {
+      "caseId": "DEMO-040",
+      "title": "Vendor Disqualified by Unresolved Audit Findings",
+      "category": "Procurement and vendor compliance",
+      "complexity": "standard",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Open compliance deficiencies block vendor tender advancement.",
+      "tags": [
+        "procurement",
+        "audit-findings"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-25",
+      "documentCount": 9,
+      "modelingNote": "Modeled on Context IQ’s structured rule vocabulary so the deterministic engine evaluates exact verifiable criteria: compliance index (CGPA scale), open audit findings (active backlogs), SLA uptime / compliance rate (attendance %), vendor track code (branch), and ethics clearance (disciplinary record)."
+    },
+    {
+      "caseId": "DEMO-041",
+      "title": "Supplier Fails Mandatory SLA Uptime Threshold",
+      "category": "Procurement and vendor compliance",
+      "complexity": "intermediate",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Recurring uptime shortfall disqualifies supplier from renewal.",
+      "tags": [
+        "procurement",
+        "sla-shortfall"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-01",
+      "documentCount": 9,
+      "modelingNote": "Modeled on Context IQ’s structured rule vocabulary so the deterministic engine evaluates exact verifiable criteria: compliance index (CGPA scale), open audit findings (active backlogs), SLA uptime / compliance rate (attendance %), vendor track code (branch), and ethics clearance (disciplinary record)."
+    },
+    {
+      "caseId": "DEMO-042",
+      "title": "Missing Official Vendor Ethics Clearance",
+      "category": "Procurement and vendor compliance",
+      "complexity": "intermediate",
+      "outcomeGroup": "insufficient_info",
+      "expectedDecision": "insufficient_info",
+      "verifiedDecision": "insufficient_info",
+      "verifiedEvidenceCount": 1,
+      "summary": "Incomplete vendor compliance dossier blocks contract signature.",
+      "tags": [
+        "procurement",
+        "missing-clearance"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-04",
+      "documentCount": 9,
+      "modelingNote": "Modeled on Context IQ’s structured rule vocabulary so the deterministic engine evaluates exact verifiable criteria: compliance index (CGPA scale), open audit findings (active backlogs), SLA uptime / compliance rate (attendance %), vendor track code (branch), and ethics clearance (disciplinary record)."
+    },
+    {
+      "caseId": "DEMO-043",
+      "title": "Teaching Assistant Renewal Meets HR Benchmarks",
+      "category": "HR and organizational policy",
+      "complexity": "standard",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Straightforward staff appointment renewal across score, training, and onboarding.",
+      "tags": [
+        "hr-policy",
+        "training",
+        "onboarding"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-15",
+      "documentCount": 9,
+      "modelingNote": "Modeled on Context IQ’s structured rule vocabulary so the deterministic engine evaluates exact verifiable criteria: evaluation score index (CGPA scale), open review actions (active backlogs), training completion rate (attendance %), onboarding completion (internship), and conduct clearance (disciplinary record)."
+    },
+    {
+      "caseId": "DEMO-044",
+      "title": "Pending Conduct Review Blocks HR Promotion",
+      "category": "HR and organizational policy",
+      "complexity": "intermediate",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Conduct clearance check blocks internal promotion.",
+      "tags": [
+        "hr-policy",
+        "conduct-clearance"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-28",
+      "documentCount": 9,
+      "modelingNote": "Modeled on Context IQ’s structured rule vocabulary so the deterministic engine evaluates exact verifiable criteria: evaluation score index (CGPA scale), open review actions (active backlogs), training completion rate (attendance %), onboarding completion (internship), and conduct clearance (disciplinary record)."
+    },
+    {
+      "caseId": "DEMO-045",
+      "title": "Incomplete Onboarding Blocks Confirmation",
+      "category": "HR and organizational policy",
+      "complexity": "standard",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Unfinished mandatory induction prevents probation confirmation.",
+      "tags": [
+        "hr-policy",
+        "onboarding"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-02",
+      "documentCount": 8,
+      "modelingNote": "Modeled on Context IQ’s structured rule vocabulary so the deterministic engine evaluates exact verifiable criteria: evaluation score index (CGPA scale), open review actions (active backlogs), training completion rate (attendance %), onboarding completion (internship), and conduct clearance (disciplinary record)."
+    },
+    {
+      "caseId": "DEMO-046",
+      "title": "Missing Training Attendance Verification",
+      "category": "HR and organizational policy",
+      "complexity": "intermediate",
+      "outcomeGroup": "insufficient_info",
+      "expectedDecision": "insufficient_info",
+      "verifiedDecision": "insufficient_info",
+      "verifiedEvidenceCount": 1,
+      "summary": "Pending LMS verification delays staff certification.",
+      "tags": [
+        "hr-policy",
+        "missing-attendance"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-07",
+      "documentCount": 9,
+      "modelingNote": "Modeled on Context IQ’s structured rule vocabulary so the deterministic engine evaluates exact verifiable criteria: evaluation score index (CGPA scale), open review actions (active backlogs), training completion rate (attendance %), onboarding completion (internship), and conduct clearance (disciplinary record)."
+    },
+    {
+      "caseId": "DEMO-047",
+      "title": "Department Passes Accreditation Readiness Audit",
+      "category": "Regulatory and administrative compliance",
+      "complexity": "intermediate",
+      "outcomeGroup": "eligible",
+      "expectedDecision": "eligible",
+      "verifiedDecision": "eligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Unit clears formal pre-accreditation inspection checklist.",
+      "tags": [
+        "regulatory",
+        "accreditation",
+        "audit"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-10-22",
+      "documentCount": 10,
+      "modelingNote": "Modeled on Context IQ’s structured rule vocabulary so the deterministic engine evaluates exact verifiable criteria: audit score index (CGPA scale), unresolved compliance findings (active backlogs), inspection attendance / control coverage (attendance %), and standing clearance (disciplinary record)."
+    },
+    {
+      "caseId": "DEMO-048",
+      "title": "Updated Regulatory Circular Raises Compliance Index",
+      "category": "Regulatory and administrative compliance",
+      "complexity": "challenging",
+      "outcomeGroup": "ineligible",
+      "expectedDecision": "ineligible",
+      "verifiedDecision": "ineligible",
+      "verifiedEvidenceCount": 2,
+      "summary": "Stricter updated regulatory standard supersedes earlier compliant baseline.",
+      "tags": [
+        "regulatory",
+        "supersedes",
+        "compliance-index"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-01",
+      "documentCount": 10,
+      "modelingNote": "Modeled on Context IQ’s structured rule vocabulary so the deterministic engine evaluates exact verifiable criteria: audit score index (CGPA scale), unresolved compliance findings (active backlogs), inspection attendance / control coverage (attendance %), and standing clearance (disciplinary record)."
+    },
+    {
+      "caseId": "DEMO-049",
+      "title": "Expired Regulatory Directive Leaves No Active Standard",
+      "category": "Regulatory and administrative compliance",
+      "complexity": "challenging",
+      "outcomeGroup": "insufficient_info",
+      "expectedDecision": "insufficient_info",
+      "verifiedDecision": "insufficient_info",
+      "verifiedEvidenceCount": 1,
+      "summary": "Prevents evaluating compliance against an expired statutory directive.",
+      "tags": [
+        "regulatory",
+        "expired-policy"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-05",
+      "documentCount": 9,
+      "modelingNote": "Modeled on Context IQ’s structured rule vocabulary so the deterministic engine evaluates exact verifiable criteria: audit score index (CGPA scale), unresolved compliance findings (active backlogs), inspection attendance / control coverage (attendance %), and standing clearance (disciplinary record)."
+    },
+    {
+      "caseId": "DEMO-050",
+      "title": "Draft Audit Report Cannot Confirm Regulatory Standing",
+      "category": "Regulatory and administrative compliance",
+      "complexity": "intermediate",
+      "outcomeGroup": "insufficient_info",
+      "expectedDecision": "insufficient_info",
+      "verifiedDecision": "insufficient_info",
+      "verifiedEvidenceCount": 1,
+      "summary": "Draft inspection score cannot satisfy final regulatory certification.",
+      "tags": [
+        "regulatory",
+        "draft-record"
+      ],
+      "simulated": true,
+      "datasetVersion": "1.0.0",
+      "asOfDate": "2026-11-12",
+      "documentCount": 9,
+      "modelingNote": "Modeled on Context IQ’s structured rule vocabulary so the deterministic engine evaluates exact verifiable criteria: audit score index (CGPA scale), unresolved compliance findings (active backlogs), inspection attendance / control coverage (attendance %), and standing clearance (disciplinary record)."
+    }
+  ]
+}

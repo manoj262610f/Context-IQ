@@ -14,9 +14,17 @@ export function evaluateCounterfactual(
   const clonedRequest: ContextWarRequest = {
     case_id: `${baseRequest.case_id}-CF`,
     question: baseRequest.question,
-    documents: baseRequest.documents.map((d) =>
-      d.id === modifiedDocId ? { ...d, content: modifiedContent } : { ...d }
-    ),
+    ...(baseRequest.student_name ? { student_name: baseRequest.student_name } : {}),
+    ...(baseRequest.placement_company ? { placement_company: baseRequest.placement_company } : {}),
+    ...(baseRequest.applicable_drive ? { applicable_drive: baseRequest.applicable_drive } : {}),
+    ...(baseRequest.as_of_date ? { as_of_date: baseRequest.as_of_date } : {}),
+    documents: baseRequest.documents.map((d) => ({
+      ...d,
+      ...(Array.isArray(d.supersedes) ? { supersedes: [...d.supersedes] } : {}),
+      ...(Array.isArray(d.corrects) ? { corrects: [...d.corrects] } : {}),
+      ...(Array.isArray(d.replaces) ? { replaces: [...d.replaces] } : {}),
+      content: d.id === modifiedDocId ? modifiedContent : d.content,
+    })),
   };
 
   const original = evaluateContextWar(baseRequest);

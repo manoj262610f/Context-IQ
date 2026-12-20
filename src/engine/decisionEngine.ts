@@ -13,6 +13,7 @@ import {
   isPolicyDocument,
 } from './parser.ts';
 import type {
+  CanonicalDocumentEntry,
   CitedPassage,
   ComparisonOp,
   ContextDocument,
@@ -28,6 +29,7 @@ import type {
   PolicyRequirement,
   RequirementEvaluation,
   RequirementKey,
+  SupersededRecordSummary,
 } from './types.ts';
 import { MAX_EVIDENCE_IDS, validateDecisionOutput } from './validation.ts';
 
@@ -156,8 +158,13 @@ export function evaluateContextWar(request: ContextWarRequest): InvestigationDet
       ? request.as_of_date
       : new Date().toISOString().slice(0, 10);
   const validDocIds = new Set(request.documents.map((d) => d.id));
-  const questionDrive = extractDriveName(request.question);
-  const questionStudent = extractStudentNameFromText(request.question, questionDrive, validDocIds);
+  const rawFallbackDrive = request.applicable_drive || request.placement_company;
+  const questionDrive =
+    extractDriveName(request.question) ||
+    (rawFallbackDrive?.trim() ? rawFallbackDrive.trim().toLowerCase() : undefined);
+  const questionStudent =
+    extractStudentNameFromText(request.question, questionDrive, validDocIds) ||
+    (request.student_name?.trim() ? request.student_name.trim().toLowerCase() : undefined);
 
   // Step 1: Parse every document independently
   const parsedMap = new Map<string, ParsedDoc>();
@@ -190,7 +197,7 @@ export function evaluateContextWar(request: ContextWarRequest): InvestigationDet
     const authorityTier = determineAuthorityTier(doc, cleanText);
     const isDraft = determineDraftStatus(doc, cleanText);
     const explicitlySuperseded = determineExplicitSupersededFlag(doc, cleanText, effectiveAsOfDate);
-    const validityWindow = extractValidityWindow(cleanText);
+    const validityWindow = extractValidityWindow(cleanText, doc);
     const isPolicy = isPolicyDocument(doc, cleanText);
     const isException = isExceptionDocument(doc, cleanText);
 
@@ -269,17 +276,26 @@ export function evaluateContextWar(request: ContextWarRequest): InvestigationDet
   }
 
   // Final official policy replaces draft official policy in the same drive scope (or global scope)
+  // Only actual requirement-bearing policies (never unrelated circulars like library/bus/mess notices) can supersede a policy.
   const finalOfficialPolicies = parsedList.filter(
-    (p) => p.isPolicy && p.authorityTier === 'official' && !p.isDraft && !p.explicitlySuperseded && p.supersededBy.size === 0
+    (p) =>
+      p.isPolicy &&
+      p.requirements.length > 0 &&
+      p.authorityTier === 'official' &&
+      !p.isDraft &&
+      !p.explicitlySuperseded &&
+      p.supersededBy.size === 0
   );
   const draftPolicies = parsedList.filter((p) => p.isPolicy && p.isDraft);
 
   for (const draft of draftPolicies) {
     for (const fin of finalOfficialPolicies) {
       const sameDrive =
-        !draft.driveScope ||
-        !fin.driveScope ||
-        draft.driveScope === fin.driveScope;
+        draft.driveScope && fin.driveScope
+          ? draft.driveScope === fin.driveScope
+          : draft.driveScope && !fin.driveScope
+          ? !finalOfficialPolicies.some((fp) => fp.driveScope === draft.driveScope)
+          : !questionDrive || !fin.driveScope || fin.driveScope === questionDrive;
       if (sameDrive) {
         draft.supersededBy.add(fin.doc.id);
       }
@@ -290,8 +306,11 @@ export function evaluateContextWar(request: ContextWarRequest): InvestigationDet
   for (const fin of finalOfficialPolicies) {
     if (fin.supersedesGenericOldPolicy) {
       for (const other of parsedList) {
-        if (other.doc.id !== fin.doc.id && other.isPolicy && other.authorityTier === 'official') {
-          const sameDrive = !other.driveScope || !fin.driveScope || other.driveScope === fin.driveScope;
+        if (other.doc.id !== fin.doc.id && other.isPolicy && other.requirements.length > 0 && other.authorityTier === 'official') {
+          const sameDrive =
+            other.driveScope && fin.driveScope
+              ? other.driveScope === fin.driveScope
+              : !other.driveScope || !fin.driveScope || (!questionDrive || fin.driveScope === questionDrive);
           const otherDate = other.doc.date ? Date.parse(other.doc.date) : NaN;
           const finDate = fin.doc.date ? Date.parse(fin.doc.date) : NaN;
           const isOlderByDate = !isNaN(otherDate) && !isNaN(finDate) && otherDate < finDate;
@@ -309,6 +328,55 @@ export function evaluateContextWar(request: ContextWarRequest): InvestigationDet
     const isSup = p.explicitlySuperseded || p.supersededBy.size > 0;
     for (const f of p.facts) f.isSuperseded = isSup;
     for (const ex of p.exceptions) ex.isSuperseded = isSup;
+  }
+
+  // Fact-level dated official correction: when an official correction carries a strictly newer date
+  // than an earlier non-correction official record for the same student and fact key (with no explicit
+  // doc-ID target), supersede only the matching older fact key so unrelated facts on that record remain intact.
+  for (const corr of parsedList) {
+    const corrType = (corr.doc.type || '').toLowerCase();
+    const isOfficialCorrectionDoc =
+      corr.authorityTier === 'official' &&
+      !corr.isDraft &&
+      !corr.explicitlySuperseded &&
+      corr.supersededBy.size === 0 &&
+      !corr.isPolicy &&
+      (corrType === 'correction' ||
+        corrType === 'official_correction' ||
+        /\b(?:official\s+correction|record\s+correction|revaluation|corrigendum|errata)\b/i.test(corr.cleanText));
+    if (!isOfficialCorrectionDoc || !corr.doc.date) continue;
+    const corrTime = Date.parse(corr.doc.date);
+    if (Number.isNaN(corrTime)) continue;
+    const corrFactKeys = new Set(corr.facts.filter((f) => !f.isSuperseded).map((f) => f.key));
+    if (corrFactKeys.size === 0) continue;
+
+    for (const older of parsedList) {
+      if (
+        older.doc.id === corr.doc.id ||
+        older.isPolicy ||
+        older.authorityTier !== 'official' ||
+        older.isDraft ||
+        older.explicitlySuperseded ||
+        older.supersededBy.size > 0 ||
+        !older.doc.date
+      ) {
+        continue;
+      }
+      const olderTime = Date.parse(older.doc.date);
+      if (Number.isNaN(olderTime) || olderTime >= corrTime) continue;
+      const olderType = (older.doc.type || '').toLowerCase();
+      if (olderType === 'correction' || olderType === 'official_correction') continue;
+      const sameStudent =
+        corr.studentScope && older.studentScope
+          ? corr.studentScope === older.studentScope
+          : !corr.studentScope && !older.studentScope;
+      if (!sameStudent) continue;
+      for (const f of older.facts) {
+        if (!f.isSuperseded && corrFactKeys.has(f.key)) {
+          f.isSuperseded = true;
+        }
+      }
+    }
   }
 
   // Step 3: Scope filtering (target drive & target student)
@@ -383,6 +451,7 @@ export function evaluateContextWar(request: ContextWarRequest): InvestigationDet
       targetDrive: questionDrive,
       targetStudent: undefined,
       evaluatedSubsetsCount: 1,
+      asOfDate: effectiveAsOfDate,
     });
   }
 
@@ -413,6 +482,7 @@ export function evaluateContextWar(request: ContextWarRequest): InvestigationDet
       targetDrive: undefined,
       targetStudent: effectiveStudent,
       evaluatedSubsetsCount: 1,
+      asOfDate: effectiveAsOfDate,
     });
   }
 
@@ -426,7 +496,7 @@ export function evaluateContextWar(request: ContextWarRequest): InvestigationDet
         p.supersededBy.size === 0 &&
         isDocInStudentScope(p)
     )
-    .flatMap((p) => p.facts);
+    .flatMap((p) => p.facts.filter((f) => !f.isSuperseded));
 
   // Active exceptions in scope
   const activeExceptionsInScope = parsedList
@@ -469,6 +539,7 @@ export function evaluateContextWar(request: ContextWarRequest): InvestigationDet
       targetDrive: questionDrive,
       targetStudent: effectiveStudent,
       evaluatedSubsetsCount: 1,
+      asOfDate: effectiveAsOfDate,
     });
   }
 
@@ -784,20 +855,41 @@ export function evaluateContextWar(request: ContextWarRequest): InvestigationDet
       totalSubsetsEvaluated = 1;
     } else {
       // Missing requirement(s)
-      // Minimal set: the applicable policy doc(s) establishing the missing requirement(s)
+      // Cite applicable final policy, plus an official record explicitly demonstrating the missing/pending gap if present.
       const mEval = missingEvals[0];
       const baseDocs = [mEval.policyDocIds[0]];
-      // Check if there is a document explicitly mentioning that this requirement is pending/missing or an unofficial claim
-      const unofficialDemo = parsedList.find(
+      const keyKeywords: Record<RequirementKey, RegExp> = {
+        cgpa: /\b(?:cgpa|gpa|grade|transcript|semester|result|revaluation)\b/i,
+        active_backlogs: /\b(?:backlog|arrear|supplementary|exam|result)\b/i,
+        history_backlogs: /\b(?:backlog|arrear|history|transcript|record)\b/i,
+        attendance: /\b(?:attendance)\b/i,
+        tenth_pct: /\b(?:10th|tenth|class\s*x|ssc|matric)\b/i,
+        twelfth_pct: /\b(?:12th|twelfth|class\s*xii|hsc|intermediate)\b/i,
+        branch: /\b(?:branch|department|dept|stream)\b/i,
+        batch: /\b(?:batch|graduation|passing\s+year)\b/i,
+        unplaced: /\b(?:offer|placed|unplaced|placement\s+status)\b/i,
+        disciplinary_clear: /\b(?:disciplinary|proctor|clearance)\b/i,
+        internship_completed: /\b(?:internship)\b/i,
+      };
+      const pendingNotice = parsedList.find(
         (p) =>
-          p.authorityTier === 'unofficial' &&
-          p.facts.some((f) => f.key === mEval.key) &&
-          isDocInStudentScope(p)
+          p.doc.id !== mEval.policyDocIds[0] &&
+          p.authorityTier === 'official' &&
+          !p.isDraft &&
+          !p.explicitlySuperseded &&
+          p.supersededBy.size === 0 &&
+          !p.isPolicy &&
+          p.facts.length === 0 &&
+          isDocInStudentScope(p) &&
+          /\b(?:pending|awaited|withheld|not\s+(?:yet\s+)?(?:released|declared|published|available|finalized|updated)|under\s+revaluation|awaiting)\b/i.test(
+            p.cleanText
+          ) &&
+          keyKeywords[mEval.key].test(p.cleanText)
       );
-      // Wait: if unofficial claim exists and no official record exists, keeping [policy] is strictly minimal (1 doc)
-      // unless there's an explicit official "pending" note. Keep baseDocs minimal!
-      void unofficialDemo;
-      selectedEvidence = baseDocs;
+      if (pendingNotice) {
+        baseDocs.push(pendingNotice.doc.id);
+      }
+      selectedEvidence = baseDocs.slice(0, MAX_EVIDENCE_IDS);
       totalSubsetsEvaluated = 1;
     }
   } else {
@@ -964,7 +1056,11 @@ function buildDetails(params: {
 
   const selectedSet = new Set(evidence);
   const validIds = new Set(request.documents.map((d) => d.id));
-  const validation = validateDecisionOutput({ decision, evidence }, validIds);
+  const validation = validateDecisionOutput(
+    { case_id: request.case_id, decision, evidence },
+    validIds,
+    request.case_id
+  );
   const verdictLabel = toVerdictLabel(decision);
 
   const conflictDocSet = new Set(unresolvedConflicts.flatMap((c) => c.docIds));
@@ -1033,6 +1129,14 @@ function buildDetails(params: {
       reason = 'Unrelated to the requested student or placement drive scope.';
     }
 
+    const isControllingPolicy =
+      p.isPolicy &&
+      p.requirements.length > 0 &&
+      p.authorityTier === 'official' &&
+      !p.isDraft &&
+      !isSup &&
+      effectiveStatus === 'active';
+
     return {
       id: p.doc.id,
       type: p.doc.type,
@@ -1040,6 +1144,8 @@ function buildDetails(params: {
       authorityTier: p.authorityTier,
       status,
       effectiveStatus,
+      isSuperseded: isSup,
+      isControllingPolicy,
       supersededBy: Array.from(p.supersededBy),
       supersedes: p.supersedes,
       corrects: p.corrects,
@@ -1058,6 +1164,42 @@ function buildDetails(params: {
       reason,
     };
   });
+
+  const controllingPolicyIds = documentAnalyses
+    .filter((a) => a.isControllingPolicy)
+    .map((a) => a.id);
+
+  const documentRegistry: CanonicalDocumentEntry[] = documentAnalyses.map((a) => ({
+    id: a.id,
+    type: a.type,
+    authority: a.authority,
+    authorityTier: a.authorityTier,
+    status: a.status,
+    effectiveStatus: a.effectiveStatus,
+    isSuperseded: a.isSuperseded,
+    isSelectedEvidence: selectedSet.has(a.id),
+    isControllingPolicy: a.isControllingPolicy,
+    supersedes: [...a.supersedes],
+    supersededBy: [...a.supersededBy],
+    corrects: [...a.corrects],
+    date: a.date,
+    effectiveFrom: a.effectiveFrom,
+    validUntil: a.validUntil,
+    driveScope: a.driveScope,
+    studentScope: a.studentScope,
+    originalContent: a.originalContent,
+    roleInDecision: a.roleInDecision,
+    reason: a.reason,
+  }));
+
+  const supersededRecords: SupersededRecordSummary[] = documentAnalyses
+    .filter((a) => !selectedSet.has(a.id) && a.isSuperseded)
+    .map((a) => ({
+      docId: a.id,
+      status: a.effectiveStatus === 'draft' ? ('draft' as const) : ('superseded' as const),
+      supersededBy: [...a.supersededBy],
+      reason: a.reason,
+    }));
 
   const analysisMap = new Map(documentAnalyses.map((a) => [a.id, a]));
 
@@ -1190,6 +1332,9 @@ function buildDetails(params: {
     .map((a) => ({
       docId: a.id,
       reason: a.reason,
+      status: a.status,
+      isSuperseded: a.isSuperseded,
+      supersededBy: [...a.supersededBy],
       category:
         a.roleInDecision === 'superseded'
           ? ('superseded' as const)
@@ -1250,6 +1395,9 @@ function buildDetails(params: {
     return {
       docId: j.docId,
       role: j.role,
+      authorityTier: a?.authorityTier,
+      status: a?.status,
+      docType: a?.type,
       authorityRationale: a
         ? `${a.authorityTier} ${a.status} ${a.type.replace(/_/g, ' ')}${a.date ? ` (${a.date})` : ''} — ${j.necessity}`
         : j.necessity,
@@ -1268,6 +1416,9 @@ function buildDetails(params: {
       return {
         docId: ex.docId,
         category: isConflict ? ('conflict' as const) : ex.category,
+        status: a?.status,
+        isSuperseded: a?.isSuperseded,
+        supersededBy: a ? [...a.supersededBy] : [],
         reason: ex.reason,
         quote: a?.originalContent.slice(0, 200) ?? '',
       };
@@ -1316,6 +1467,9 @@ function buildDetails(params: {
     processingTimeMs,
     targetDrive,
     targetStudent,
+    controllingPolicyIds,
+    documentRegistry,
+    supersededRecords,
     documentAnalyses,
     requirementEvaluations,
     evidenceJustifications,
@@ -1343,6 +1497,7 @@ function buildDetails(params: {
 export function runContextWarDecisionOnly(request: ContextWarRequest): ContextWarResponse {
   const details = evaluateContextWar(request);
   return {
+    case_id: details.caseId,
     decision: details.decision,
     evidence: details.evidence,
   };

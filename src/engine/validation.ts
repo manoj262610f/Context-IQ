@@ -11,6 +11,65 @@ export interface ValidationResult {
   sanitized?: ContextWarRequest;
 }
 
+function isValidIsoCalendarDate(raw: string): boolean {
+  const candidate = raw.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(candidate)) return false;
+  const parsedDate = new Date(`${candidate}T00:00:00Z`);
+  return !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === candidate;
+}
+
+function inferOmittedTypeFromText(text: string): string {
+  if (
+    /^\s*(?:unofficial\s+(?:message|note|chat)|whatsapp|telegram|informal\s+(?:message|note)|rumor|group\s+chat|student\s+chat|forum\s+post|message\s+from\s+(?:a|my|an)\s+(?:senior|friend|classmate|peer|roommate|batchmate|junior|student))\b/i.test(
+      text
+    ) ||
+    /\b(?:message\s+from\s+(?:a|my|an)\s+(?:senior|friend|classmate|peer|roommate|batchmate|junior|student)|whatsapp\s+message|telegram\s+message|group\s+chat|student\s+forum\s+post|unverified\s+claim|word\s+of\s+mouth)\b/i.test(
+      text
+    )
+  ) {
+    return 'message';
+  }
+  if (/^\s*(?:official\s+)?(?:exception|waiver|exemption)\s*[:\-]/i.test(text)) {
+    return 'exception';
+  }
+  if (
+    /^\s*(?:official\s+)?(?:correction|corrigendum|errata|amendment)\s*(?:to|:|-|\()/i.test(text) &&
+    !/\b(?:drive|placement|recruitment|campus)\s+policy\b|\bpolicy\s*\(\s*(?:final|draft|revised|updated|old|superseded|active|approved|expired|outdated)/i.test(
+      text
+    )
+  ) {
+    return 'correction';
+  }
+  if (/\b(?:transcript|exam\s+cell\s+record|student\s+record)\b/i.test(text)) {
+    return 'student_record';
+  }
+  if (
+    /^\s*(?:final\s+official\s+policy|draft\s+policy|official\s+policy|policy)\s*[:\-]/i.test(text) ||
+    /\b(?:drive|placement|recruitment|campus)\s+policy\b/i.test(text) ||
+    /\bpolicy\s*\(\s*(?:final|draft|revised|updated|old|superseded|active|approved|expired|outdated)(?:\s*[,;:\-][^\)]*)?\s*\)/i.test(text) ||
+    /\b(?:minimum\s+cgpa|eligibility\s+criteria|placement\s+policy|cgpa\s+(?:of\s+)?at\s+least|requires?\s+(?:a\s+)?cgpa|needs?\s+(?:a\s+)?cgpa|must\s+have\s+.*backlogs?)\b/i.test(
+      text
+    )
+  ) {
+    return 'policy';
+  }
+  return 'student_record';
+}
+
+function inferOmittedAuthorityFromText(text: string): string {
+  if (
+    /^\s*(?:unofficial|informal|whatsapp|telegram|rumor|peer|unverified|group\s+chat|student\s+chat|forum\s+post)\b/i.test(
+      text
+    ) ||
+    /\b(?:whatsapp(?:\s+message)?|telegram(?:\s+message)?|unofficial\s+(?:note|message|chat|post|rumor)|informal\s+(?:message|note|chat)|unverified\s+claim|rumor|message\s+from\s+(?:a|my|an)\s+(?:senior|friend|classmate|peer|roommate|batchmate|junior|student)|from\s+(?:a|my)\s+(?:senior|friend|classmate|peer|roommate|batchmate|junior)|senior\s+(?:said|told|posted|mentioned)|friend\s+(?:said|told|posted|mentioned)|group\s+chat|student\s+chat|student\s+forum|word\s+of\s+mouth|heard\s+(?:from|that)|dm\s+from|text\s+from)\b/i.test(
+      text
+    )
+  ) {
+    return 'unofficial';
+  }
+  return 'official';
+}
+
 export function validateContextWarRequest(payload: unknown): ValidationResult {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     return { valid: false, error: 'Request body must be a JSON object.' };
@@ -32,6 +91,27 @@ export function validateContextWarRequest(payload: unknown): ValidationResult {
 
   if (body.question.trim().length > MAX_QUESTION_LENGTH) {
     return { valid: false, error: `"question" exceeds maximum length of ${MAX_QUESTION_LENGTH} characters.` };
+  }
+
+  if (body.student_name !== undefined && typeof body.student_name !== 'string') {
+    return { valid: false, error: 'Invalid "student_name": must be a string.' };
+  }
+  if (typeof body.student_name === 'string' && body.student_name.trim().length > 120) {
+    return { valid: false, error: '"student_name" exceeds maximum length of 120 characters.' };
+  }
+
+  if (body.placement_company !== undefined && typeof body.placement_company !== 'string') {
+    return { valid: false, error: 'Invalid "placement_company": must be a string.' };
+  }
+  if (typeof body.placement_company === 'string' && body.placement_company.trim().length > 120) {
+    return { valid: false, error: '"placement_company" exceeds maximum length of 120 characters.' };
+  }
+
+  if (body.applicable_drive !== undefined && typeof body.applicable_drive !== 'string') {
+    return { valid: false, error: 'Invalid "applicable_drive": must be a string.' };
+  }
+  if (typeof body.applicable_drive === 'string' && body.applicable_drive.trim().length > 120) {
+    return { valid: false, error: '"applicable_drive" exceeds maximum length of 120 characters.' };
   }
 
   if (!Array.isArray(body.documents)) {
@@ -67,11 +147,19 @@ export function validateContextWarRequest(payload: unknown): ValidationResult {
     }
     seenIds.add(docId);
 
-    if (typeof doc.content !== 'string' || doc.content.trim().length === 0) {
-      return { valid: false, error: `Document "${docId}" is missing valid non-empty "content".` };
+    if (doc.content !== undefined && typeof doc.content !== 'string') {
+      return { valid: false, error: `Document "${docId}" has invalid "content": must be a string.` };
+    }
+    if (doc.content === undefined && doc.text !== undefined && typeof doc.text !== 'string') {
+      return { valid: false, error: `Document "${docId}" has invalid "text": must be a string.` };
     }
 
-    if (doc.content.length > MAX_CONTENT_LENGTH) {
+    const rawBodyText = typeof doc.content === 'string' ? doc.content : typeof doc.text === 'string' ? doc.text : '';
+    if (rawBodyText.trim().length === 0) {
+      return { valid: false, error: `Document "${docId}" is missing valid non-empty "content" (or "text").` };
+    }
+
+    if (rawBodyText.length > MAX_CONTENT_LENGTH) {
       return { valid: false, error: `Document "${docId}" content exceeds maximum length of ${MAX_CONTENT_LENGTH} characters.` };
     }
 
@@ -87,18 +175,62 @@ export function validateContextWarRequest(payload: unknown): ValidationResult {
       return { valid: false, error: `Document "${docId}" has invalid "status": must be a string.` };
     }
 
+    if (doc.source !== undefined && typeof doc.source !== 'string') {
+      return { valid: false, error: `Document "${docId}" has invalid "source": must be a string.` };
+    }
+    if (doc.title !== undefined && typeof doc.title !== 'string') {
+      return { valid: false, error: `Document "${docId}" has invalid "title": must be a string.` };
+    }
+
+    if (typeof doc.effective_from === 'string' && doc.effective_from.trim() && !isValidIsoCalendarDate(doc.effective_from)) {
+      return { valid: false, error: `Document "${docId}" has invalid "effective_from": must use YYYY-MM-DD format.` };
+    }
+    if (typeof doc.valid_until === 'string' && doc.valid_until.trim() && !isValidIsoCalendarDate(doc.valid_until)) {
+      return { valid: false, error: `Document "${docId}" has invalid "valid_until": must use YYYY-MM-DD format.` };
+    }
+
+    const trimmedContent = rawBodyText.trim();
+    const resolvedType =
+      typeof doc.type === 'string' && doc.type.trim()
+        ? doc.type.trim()
+        : inferOmittedTypeFromText(trimmedContent);
+    const resolvedAuthority =
+      typeof doc.authority === 'string' && doc.authority.trim()
+        ? doc.authority.trim()
+        : inferOmittedAuthorityFromText(trimmedContent);
+
     const sanitizedDoc: ContextDocument = {
       id: docId,
-      type: typeof doc.type === 'string' && doc.type.trim() ? doc.type.trim() : 'student_record',
-      authority: typeof doc.authority === 'string' && doc.authority.trim() ? doc.authority.trim() : 'official',
-      content: doc.content.trim(),
+      type: resolvedType,
+      authority: resolvedAuthority,
+      content: trimmedContent,
     };
 
     if (typeof doc.status === 'string' && doc.status.trim()) {
       sanitizedDoc.status = doc.status.trim();
     }
+    if (typeof doc.source === 'string' && doc.source.trim()) {
+      sanitizedDoc.source = doc.source.trim().slice(0, 160);
+    }
+    if (typeof doc.title === 'string' && doc.title.trim()) {
+      sanitizedDoc.title = doc.title.trim().slice(0, 200);
+    }
     if (typeof doc.date === 'string' && doc.date.trim()) {
       sanitizedDoc.date = doc.date.trim();
+    } else {
+      const headerDateM = trimmedContent.match(
+        /\([^)]*\b(\d{4}-\d{2}-\d{2})\b[^)]*\)|\b(?:date|dated)\s*[:=-]?\s*(\d{4}-\d{2}-\d{2})\b/i
+      );
+      const inferredDate = headerDateM?.[1] || headerDateM?.[2];
+      if (inferredDate && isValidIsoCalendarDate(inferredDate)) {
+        sanitizedDoc.date = inferredDate;
+      }
+    }
+    if (typeof doc.effective_from === 'string' && doc.effective_from.trim()) {
+      sanitizedDoc.effective_from = doc.effective_from.trim();
+    }
+    if (typeof doc.valid_until === 'string' && doc.valid_until.trim()) {
+      sanitizedDoc.valid_until = doc.valid_until.trim();
     }
     if (typeof doc.superseded_doc_id === 'string' && doc.superseded_doc_id.trim()) {
       sanitizedDoc.superseded_doc_id = doc.superseded_doc_id.trim();
@@ -141,6 +273,16 @@ export function validateContextWarRequest(payload: unknown): ValidationResult {
     asOfDate = candidate;
   }
 
+  const studentName = typeof body.student_name === 'string' && body.student_name.trim() ? body.student_name.trim() : undefined;
+  const placementCompany =
+    typeof body.placement_company === 'string' && body.placement_company.trim()
+      ? body.placement_company.trim()
+      : undefined;
+  const applicableDrive =
+    typeof body.applicable_drive === 'string' && body.applicable_drive.trim()
+      ? body.applicable_drive.trim()
+      : undefined;
+
   return {
     valid: true,
     sanitized: {
@@ -148,6 +290,9 @@ export function validateContextWarRequest(payload: unknown): ValidationResult {
       question: body.question.trim(),
       documents: sanitizedDocs,
       ...(asOfDate ? { as_of_date: asOfDate } : {}),
+      ...(studentName ? { student_name: studentName } : {}),
+      ...(placementCompany ? { placement_company: placementCompany } : {}),
+      ...(applicableDrive ? { applicable_drive: applicableDrive } : {}),
     },
   };
 }
@@ -156,9 +301,16 @@ const VALID_DECISIONS = new Set<DecisionType>(['eligible', 'ineligible', 'insuff
 
 export function validateDecisionOutput(
   response: ContextWarResponse,
-  validDocIds: Set<string>
+  validDocIds: Set<string>,
+  expectedCaseId?: string
 ): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
+
+  if (expectedCaseId !== undefined) {
+    if (typeof response.case_id !== 'string' || response.case_id !== expectedCaseId) {
+      errors.push(`Response "case_id" (${String(response.case_id)}) does not match requested "${expectedCaseId}".`);
+    }
+  }
 
   if (!VALID_DECISIONS.has(response.decision)) {
     errors.push(`Invalid decision value: "${String(response.decision)}".`);

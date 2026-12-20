@@ -244,9 +244,75 @@
       },
       "required": ["actorUid", "action", "resourceType", "resourceId", "outcome", "summary", "createdAt"]
     },
+    "ClientActivityEvent": {
+      "title": "ClientActivityEvent",
+      "description": "Allowlisted client-provenance activity stream separated from trusted server security audit logs.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "AUTH_SIGN_IN",
+            "AUTH_SIGN_OUT",
+            "INVESTIGATION_SAVE",
+            "INVESTIGATION_DELETE",
+            "BACKUP_EXPORT",
+            "BACKUP_RESTORE",
+            "REPORT_EXPORT"
+          ]
+        },
+        "resourceType": {
+          "type": "string",
+          "enum": ["session", "investigation", "backup", "report"]
+        },
+        "resourceId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["success", "error"]
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "provenance": {
+          "type": "string",
+          "enum": ["client"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorUid", "action", "resourceType", "resourceId", "outcome", "summary", "provenance", "createdAt"]
+    },
+    "PublicSettings": {
+      "title": "PublicSettings",
+      "description": "Allowlisted non-secret client application settings projection (no admin identifiers or internal roles).",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "publicEvaluationEnabled": {
+          "type": "boolean"
+        },
+        "requireAuthForInvestigate": {
+          "type": "boolean"
+        }
+      },
+      "required": ["schemaVersion", "publicEvaluationEnabled", "requireAuthForInvestigate"]
+    },
     "SystemConfig": {
       "title": "SystemConfig",
-      "description": "Workspace evaluation access policy and schema migration metadata.",
+      "description": "Admin-only workspace governance policy and schema migration metadata.",
       "type": "object",
       "properties": {
         "schemaVersion": {
@@ -387,11 +453,19 @@
     },
     "/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLogEntry" },
-      "description": "Immutable append-only audit logs readable only by admins."
+      "description": "Immutable read-only trusted security audit logs accessible only by admins (client writes denied)."
+    },
+    "/activityEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/ClientActivityEvent" },
+      "description": "Append-only allowlisted client-provenance activity events separated from trusted security logs."
+    },
+    "/publicSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PublicSettings" },
+      "description": "Allowlisted non-secret public settings projection readable by verified users."
     },
     "/systemConfig/{configId}": {
       "schema": { "$ref": "#/entities/SystemConfig" },
-      "description": "Workspace evaluation access settings and schema migration state."
+      "description": "Admin-only workspace governance settings and schema migration state."
     },
     "/evaluationRuns/{runId}": {
       "schema": { "$ref": "#/entities/EvaluationRunRecord" },
